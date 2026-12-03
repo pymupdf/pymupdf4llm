@@ -61,3 +61,22 @@ def test_legacy_header_does_not_split_highlighted_word():
             assert result.strip() == "# Highlighted"
     finally:
         pymupdf4llm.use_layout(previous_layout)
+
+
+@pytest.mark.parametrize("same_style", [False, True])
+def test_highlight_spacing_preserves_linked_text(same_style):
+    from pymupdf4llm.helpers.document_layout import get_styled_text
+
+    highlight = pymupdf.mupdf.FZ_STEXT_HIGHLIGHT
+    spans = [
+        {"text": "High", "bbox": (0, 0, 20, 10), "flags": 0,
+         "char_flags": highlight, "block": 0, "line": 0},
+        {"text": "lighted", "bbox": (20, 0, 50, 10), "flags": 0,
+         "char_flags": highlight if same_style else 0, "block": 0, "line": 0},
+    ]
+    links = [{"from": pymupdf.Rect(20, 0, 50, 10), "uri": "https://example.com"}]
+    styled, _ = get_styled_text(spans, links=links)
+    if same_style:
+        assert styled.strip() == "<mark>High [lighted](https://example.com)</mark>"
+    else:
+        assert styled.strip() == "<mark>High</mark>[lighted](https://example.com)"
