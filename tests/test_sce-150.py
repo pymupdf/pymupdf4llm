@@ -1,6 +1,7 @@
 import pymupdf4llm
 from pathlib import Path
-
+import pymupdf
+from pymupdf import show_features
 
 def test_sce_150_1():
     """Correct sequence of MD stylings."""
@@ -31,6 +32,7 @@ def test_sce_150_2():
     expected = (
         (Path(__file__).parent / "test_sce_150_2.expected.md").read_bytes().decode()
     )
+    from pymupdf4llm.ocr import rapidocr_api
     expected = expected.replace('\r', '')   # For github windows.
     md = pymupdf4llm.to_markdown(
         filename,
@@ -38,6 +40,7 @@ def test_sce_150_2():
         embed_images=False,
         header=True,
         footer=True,
+        ocr_function=rapidocr_api.exec_ocr,
     )
     actual = Path(__file__).parent / 'test_sce_150_2.actual.md'
     actual.write_bytes(md.encode())
@@ -52,6 +55,7 @@ def test_sce_150_3():
     expected = (
         (Path(__file__).parent / "test_sce_150_3.expected.md").read_bytes().decode()
     )
+    from pymupdf4llm.ocr import rapidocr_api    
     expected = expected.replace('\r', '')   # For github windows.
     md = pymupdf4llm.to_markdown(
         filename,
@@ -59,6 +63,7 @@ def test_sce_150_3():
         embed_images=False,
         header=True,
         footer=True,
+        ocr_function=rapidocr_api.exec_ocr,
     )
 
     actual = Path(__file__).parent / 'test_sce_150_3_actual.md'

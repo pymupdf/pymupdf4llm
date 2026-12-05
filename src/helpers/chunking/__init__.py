@@ -5,6 +5,9 @@ changes, vertical gaps, page breaks).  Entry point: :func:`to_chunks`,
 returning a :class:`ChunkedDocument`.
 """
 
+from .boundary_scorer import BoundaryScorer
+from .chunk_assembler import ChunkAssembler
+from .chunked_document import REASSEMBLY_PARAMS, ChunkedDocument
 from .models import (
     Chunk,
     ChunkMetadata,
@@ -17,10 +20,7 @@ from .models import (
     TableChunk,
     element_id,
 )
-from .chunked_document import ChunkedDocument, REASSEMBLY_PARAMS
 from .sentence_builder import SentenceBuilder
-from .boundary_scorer import BoundaryScorer
-from .chunk_assembler import ChunkAssembler
 from .serializer import ChunkSerializer
 from .token_utils import TokenCounter
 
@@ -79,16 +79,19 @@ def _validate_params(params):
 
     max_tokens = params.get("max_tokens")
     if max_tokens is not None and (
-            not isinstance(max_tokens, int) or isinstance(max_tokens, bool)
-            or max_tokens <= 0):
+        not isinstance(max_tokens, int)
+        or isinstance(max_tokens, bool)
+        or max_tokens <= 0
+    ):
         raise ValueError(f"max_tokens must be a positive int, got {max_tokens!r}")
 
     min_tokens = params.get("min_tokens")
     if min_tokens is not None and (
-            not isinstance(min_tokens, int) or isinstance(min_tokens, bool)
-            or min_tokens < 0):
-        raise ValueError(
-            f"min_tokens must be a non-negative int, got {min_tokens!r}")
+        not isinstance(min_tokens, int)
+        or isinstance(min_tokens, bool)
+        or min_tokens < 0
+    ):
+        raise ValueError(f"min_tokens must be a non-negative int, got {min_tokens!r}")
 
 
 def to_chunks(parsed_doc, **kwargs):
@@ -121,8 +124,7 @@ def _chunk_units(parsed_doc, all_units, params):
         def _is_repeated(s):
             if (s.page_no, s.box_index) in repeated:
                 return True
-            return any((s.page_no, bi) in repeated
-                       for bi in s._source_box_indices)
+            return any((s.page_no, bi) in repeated for bi in s._source_box_indices)
 
         units = [s for s in all_units if not _is_repeated(s)]
     elif hf_mode == "exclude":
@@ -190,13 +192,15 @@ def _build_elements(parsed_doc, all_units):
         for box_idx, box in enumerate(page.boxes):
             key = (page.page_number, box_idx)
             texts = texts_by_box.get(key, [])
-            elements.append(Element(
-                id=element_id(*key),
-                page=key[0],
-                box=box_idx,
-                boxclass=box.boxclass,
-                bbox=(box.x0, box.y0, box.x1, box.y1),
-                text="\n".join(texts),
-                is_header_footer=box.boxclass in ("page-header", "page-footer"),
-            ))
+            elements.append(
+                Element(
+                    id=element_id(*key),
+                    page=key[0],
+                    box=box_idx,
+                    boxclass=box.boxclass,
+                    bbox=(box.x0, box.y0, box.x1, box.y1),
+                    text="\n".join(texts),
+                    is_header_footer=box.boxclass in ("page-header", "page-footer"),
+                )
+            )
     return elements

@@ -762,10 +762,7 @@ def to_markdown(
             for i, s in enumerate(spans):  # iterate spans of the line
                 # decode font flags and char_flags properties
                 superscript = s["flags"] & pymupdf.TEXT_FONT_SUPERSCRIPT
-                mono = (
-                    s["flags"] & pymupdf.TEXT_FONT_MONOSPACED
-                    and not is_ocr_text(s)
-                )
+                mono = s["flags"] & pymupdf.TEXT_FONT_MONOSPACED and not is_ocr_text(s)
                 bold = (
                     s["flags"] & pymupdf.TEXT_FONT_BOLD
                     or s["char_flags"] & pymupdf.mupdf.FZ_STEXT_BOLD
@@ -1151,7 +1148,9 @@ def to_markdown(
             # directly here. Borderless tables the layout stage finds -- which
             # find_tables alone cannot see -- are emitted too.
             parms.html_tables = _reconstruct_html_tables(page)
-            for i, (rect, _html, rows, cols, _cells, _extract) in enumerate(parms.html_tables):
+            for i, (rect, _html, rows, cols, _cells, _extract) in enumerate(
+                parms.html_tables
+            ):
                 tab_rects[i] = pymupdf.Rect(rect)
                 parms.tables.append(
                     {"bbox": tuple(tab_rects[i]), "rows": rows, "columns": cols}

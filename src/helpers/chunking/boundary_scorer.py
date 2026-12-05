@@ -2,7 +2,7 @@
 
 import statistics
 
-from .models import SentenceUnit, horizontal_overlap_ratio, caption_matches_element
+from .models import SentenceUnit, caption_matches_element, horizontal_overlap_ratio
 
 
 class BoundaryScorer:
@@ -25,7 +25,11 @@ class BoundaryScorer:
         if len(sents) < 2:
             return []
 
-        gaps = [s.line_gap_before for s in sents if s.line_gap_before is not None and s.line_gap_before > 0]
+        gaps = [
+            s.line_gap_before
+            for s in sents
+            if s.line_gap_before is not None and s.line_gap_before > 0
+        ]
         self._median_gap = statistics.median(gaps) if gaps else 12.0
 
         sizes = [s.font_size_dominant for s in sents if s.font_size_dominant > 0]
@@ -43,7 +47,9 @@ class BoundaryScorer:
         score = 0.0
 
         # Layout signals
-        box_changed = (left.box_index != right.box_index) or (left.page_no != right.page_no)
+        box_changed = (left.box_index != right.box_index) or (
+            left.page_no != right.page_no
+        )
         score += w.get("w_box", 0) * float(box_changed)
 
         score += w.get("w_class", 0) * float(left.boxclass != right.boxclass)
@@ -52,13 +58,19 @@ class BoundaryScorer:
         score += w.get("w_font", 0) * self._compute_font_jump(left, right)
 
         # Structure hint signals
-        score += w.get("w_head", 0) * float(right.is_heading_hint and not left.is_heading_hint)
+        score += w.get("w_head", 0) * float(
+            right.is_heading_hint and not left.is_heading_hint
+        )
         score += w.get("w_foot", 0) * float(not left.is_footnote and right.is_footnote)
         score += w.get("w_hgap", 0) * self._compute_hgap_jump(left, right)
 
         # Suppression signals (negative = keep together)
-        score -= w.get("w_list", 0) * float(left.is_list_item and right.is_list_item and not box_changed)
-        score -= w.get("w_table", 0) * float(left.is_table_content and right.is_table_content)
+        score -= w.get("w_list", 0) * float(
+            left.is_list_item and right.is_list_item and not box_changed
+        )
+        score -= w.get("w_table", 0) * float(
+            left.is_table_content and right.is_table_content
+        )
         score -= w.get("w_caption", 0) * float(self._is_caption_adjacent(left, right))
 
         return score
@@ -88,7 +100,9 @@ class BoundaryScorer:
         """Check if a caption is adjacent to its target element."""
         if left.page_no != right.page_no:
             return False
-        return caption_matches_element(left, right) or caption_matches_element(right, left)
+        return caption_matches_element(left, right) or caption_matches_element(
+            right, left
+        )
 
     def _compute_font_jump(self, left: SentenceUnit, right: SentenceUnit) -> float:
         """Font size change signal (0.0-1.0)."""

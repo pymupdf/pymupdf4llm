@@ -10,6 +10,6 @@ Public entry points:
 
 from __future__ import annotations
 
-from .reconstruct import to_html, page_html_tables
+from .reconstruct import page_html_tables, to_html
 
 __all__ = ["to_html", "page_html_tables"]

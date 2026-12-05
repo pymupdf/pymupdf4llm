@@ -1,6 +1,6 @@
 import pymupdf
 
-from .get_culled_pixmap import get_pixmap
+from . import get_culled_pixmap
 
 TESSDATA = pymupdf.get_tessdata()
 if TESSDATA is None:
@@ -54,12 +54,24 @@ def exec_ocr(page, dpi=150, pixmap=None, language="eng", keep_ocr_text=False):
                     fffd_spans.append(s["bbox"])
                 else:
                     spans.append(s["bbox"])
-    if ocr_spans and keep_ocr_text:
-        # If there are already OCR spans and the user wants to keep them, we skip OCR.
-        # This is because we cannot distinguish between "good" text and "bad" OCR text.
-        return
+
+    if ocr_spans:
+        if keep_ocr_text:
+            # If there are already OCR spans and the user wants to keep them, we skip OCR.
+            # This is because we cannot distinguish between "good" text and "bad" OCR text.
+            return
+        # remove previously OCRed text from the page
+        for span in ocr_spans:
+            page.add_redact_annot(span)
+        page.apply_redactions(
+            images=pymupdf.PDF_REDACT_IMAGE_NONE,
+            graphics=pymupdf.PDF_REDACT_LINE_ART_NONE,
+            text=pymupdf.PDF_REDACT_TEXT_REMOVE,
+        )
     # make a Pixmap without "good" text
-    pixmap, empty = get_pixmap(displaylist, dpi=dpi, rects=spans, empty_threshold=250)
+    pixmap, empty = get_culled_pixmap.get_pixmap(
+        displaylist, dpi=dpi, rects=spans, empty_threshold=250
+    )
     if empty:
         return  # nothing to OCR, the page is empty after removing good text
 

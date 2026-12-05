@@ -56,9 +56,10 @@ def table_content(box):
         # key is absent (D13 — header info lives in these renderings).
         per_table = table.get("html_tables")
         if per_table:
-            html = "\n\n".join(
-                t.get("html", "") for t in per_table if isinstance(t, dict)
-            ) or None
+            html = (
+                "\n\n".join(t.get("html", "") for t in per_table if isinstance(t, dict))
+                or None
+            )
     if html is not None:
         return None, html
     return table.get("markdown"), None
@@ -111,10 +112,7 @@ def _copy_textlines(textlines):
     ``to_markdown`` — would duplicate text.  Rendering from a copy keeps
     ``box_to_markdown`` free of side effects on the parsed document.
     """
-    return [
-        {**tl, "spans": [dict(s) for s in tl.get("spans", [])]}
-        for tl in textlines
-    ]
+    return [{**tl, "spans": [dict(s) for s in tl.get("spans", [])]} for tl in textlines]
 
 
 def figure_placeholder(fig_number, box):
