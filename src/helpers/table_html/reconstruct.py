@@ -1,4 +1,5 @@
 from __future__ import annotations
+
 """HTML table reconstruction helpers for pymupdf4llm.
 
 Builds the per-page table payload consumed by the markdown/JSON renderers
@@ -7,6 +8,7 @@ Builds the per-page table payload consumed by the markdown/JSON renderers
 union=True, refine=True)``.
 """
 import pymupdf
+
 from .core import html_document
 
 
@@ -45,7 +47,9 @@ def _placement_grid_matrices(placements) -> tuple[int, int, list, list]:
                 col_idx += 1
             if col_idx >= col_count:
                 break
-            bbox_grid[row_idx][col_idx] = list(cell.bbox) if cell.bbox is not None else None
+            bbox_grid[row_idx][col_idx] = (
+                list(cell.bbox) if cell.bbox is not None else None
+            )
             text_grid[row_idx][col_idx] = cell.text
             for dr in range(cell.rowspan):
                 for dc in range(cell.colspan):
@@ -78,7 +82,9 @@ def to_html(pdf, page_index=0):
     return html_document([{"html": h} for h in tables])
 
 
-def page_html_tables(page: pymupdf.Page) -> list[tuple[pymupdf.Rect, str, int, int, list, list]]:
+def page_html_tables(
+    page: pymupdf.Page,
+) -> list[tuple[pymupdf.Rect, str, int, int, list, list]]:
     """Reconstruct one already-open page's tables as payload tuples.
 
     Returns one ``(bbox, html, rows, cols, cells, extract)`` tuple per table, in
@@ -98,7 +104,7 @@ def page_html_tables(page: pymupdf.Page) -> list[tuple[pymupdf.Rect, str, int, i
     """
     tf = page.find_tables(use_layout=True, union=True, refine=True)
     result = []
-    for tab in (getattr(tf, "tables", None) or []):
+    for tab in getattr(tf, "tables", None) or []:
         row_count, col_count, cells, extract = _placement_grid_matrices(tab.placements)
         result.append(
             (

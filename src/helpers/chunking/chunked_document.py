@@ -16,14 +16,16 @@ from .models import SectionNode
 # Everything else (sentence_splitter, header_footer_mode, tokenizer,
 # weights, parse options) changes the substrate and requires a new
 # to_chunks() call.
-REASSEMBLY_PARAMS = frozenset({
-    "max_tokens",
-    "min_tokens",
-    "breakpoint_threshold",
-    "table_mode",
-    "merge_small_chunks",
-    "respect_section_starts",
-})
+REASSEMBLY_PARAMS = frozenset(
+    {
+        "max_tokens",
+        "min_tokens",
+        "breakpoint_threshold",
+        "table_mode",
+        "merge_small_chunks",
+        "respect_section_starts",
+    }
+)
 
 _MISSING = object()
 
@@ -41,9 +43,19 @@ class ChunkedDocument(Sequence):
     - ``diagnostics``: structured input for an ingestion gate.
     """
 
-    def __init__(self, chunks, *, elements=(), tables=(), figures=(),
-                 sections=(), params=None, doc=None, all_units=(),
-                 header_footer_excluded=0):
+    def __init__(
+        self,
+        chunks,
+        *,
+        elements=(),
+        tables=(),
+        figures=(),
+        sections=(),
+        params=None,
+        doc=None,
+        all_units=(),
+        header_footer_excluded=0,
+    ):
         self._chunks = tuple(chunks)
         self.elements = list(elements)
         self.tables = list(tables)
@@ -74,9 +86,11 @@ class ChunkedDocument(Sequence):
         return self._chunks[index]
 
     def __repr__(self):
-        return (f"ChunkedDocument(chunks={len(self._chunks)}, "
-                f"tables={len(self.tables)}, figures={len(self.figures)}, "
-                f"sections={len(self.sections)})")
+        return (
+            f"ChunkedDocument(chunks={len(self._chunks)}, "
+            f"tables={len(self.tables)}, figures={len(self.figures)}, "
+            f"sections={len(self.sections)})"
+        )
 
     @property
     def chunks(self) -> tuple:
@@ -101,8 +115,7 @@ class ChunkedDocument(Sequence):
             root = SectionNode()
             stack = [root]
             for s in self.sections:
-                node = SectionNode(title=s.title, level=s.level,
-                                   section_id=s.id)
+                node = SectionNode(title=s.title, level=s.level, section_id=s.id)
                 while len(stack) > 1 and stack[-1].level >= s.level:
                     stack.pop()
                 stack[-1].children.append(node)
@@ -202,10 +215,8 @@ class ChunkedDocument(Sequence):
             "page_count": len(pages),
             "pages_without_chunks": sorted(set(pages) - pages_with_chunks),
             "zero_chunk_causes": zero_chunk_causes,
-            "figures_without_text": [f.id for f in self.figures
-                                     if not f.has_text],
-            "degenerate_tables": [t.id for t in self.tables
-                                  if not t.text.strip()],
+            "figures_without_text": [f.id for f in self.figures if not f.has_text],
+            "degenerate_tables": [t.id for t in self.tables if not t.text.strip()],
             "header_footer_excluded": self._header_footer_excluded,
         }
 
@@ -219,9 +230,11 @@ class ChunkedDocument(Sequence):
         from langchain_core.documents import Document
 
         return [
-            Document(id=_export_id(c.id, doc_id),
-                     page_content=c.text,
-                     metadata=_export_metadata(c))
+            Document(
+                id=_export_id(c.id, doc_id),
+                page_content=c.text,
+                metadata=_export_metadata(c),
+            )
             for c in self._chunks
         ]
 
@@ -239,8 +252,9 @@ class ChunkedDocument(Sequence):
         from llama_index.core.schema import TextNode
 
         return [
-            TextNode(id_=_export_id(c.id, doc_id), text=c.text,
-                     metadata=_export_metadata(c))
+            TextNode(
+                id_=_export_id(c.id, doc_id), text=c.text, metadata=_export_metadata(c)
+            )
             for c in self._chunks
         ]
 
@@ -273,8 +287,7 @@ def _chunk_pages(chunk) -> set:
         except ValueError:
             continue
     if not pages:
-        pages = set(range(chunk.metadata.page_start,
-                          chunk.metadata.page_end + 1))
+        pages = set(range(chunk.metadata.page_start, chunk.metadata.page_end + 1))
     return pages
 
 
@@ -284,8 +297,7 @@ def _chunk_to_dict(chunk, include_tagged: bool) -> dict:
         "text": chunk.text,
         "content_hash": chunk.content_hash,
         "metadata": {
-            f.name: getattr(chunk.metadata, f.name)
-            for f in fields(chunk.metadata)
+            f.name: getattr(chunk.metadata, f.name) for f in fields(chunk.metadata)
         },
     }
     if include_tagged:

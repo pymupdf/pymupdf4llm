@@ -25,8 +25,8 @@ from .models import (
 from .text_source import extract_table_headers, table_content
 
 # Markdown decoration around section titles (both ends: "# **Title**")
-_MD_DECOR_RE = re.compile(r'^[#>*_`\s]+')
-_MD_DECOR_TRAIL_RE = re.compile(r'[*_`\s]+$')
+_MD_DECOR_RE = re.compile(r"^[#>*_`\s]+")
+_MD_DECOR_TRAIL_RE = re.compile(r"[*_`\s]+$")
 
 
 class ChunkSerializer:
@@ -54,7 +54,8 @@ class ChunkSerializer:
         # chunk its innermost section, so contextual text renders last.
         for pc, chunk in zip(proto_chunks, chunks):
             chunk.tagged_content = self._build_tagged_content(
-                pc, chunk.metadata.section_path)
+                pc, chunk.metadata.section_path
+            )
 
         return chunks, tables, figures, sections
 
@@ -81,7 +82,7 @@ class ChunkSerializer:
         return Chunk(
             id=f"c{pc.chunk_id}",
             text=pc.text,
-            tagged_content="",   # rendered in serialize() after views
+            tagged_content="",  # rendered in serialize() after views
             metadata=metadata,
         )
 
@@ -92,8 +93,8 @@ class ChunkSerializer:
         tables = []
         figures = []
         sections = []
-        seen_figures = {}       # figure_number -> FigureChunk
-        open_sections = []      # stack of (level, SectionChunk)
+        seen_figures = {}  # figure_number -> FigureChunk
+        open_sections = []  # stack of (level, SectionChunk)
 
         # Global element index per (page, box) address, for element_span.
         box_offset = {}
@@ -122,7 +123,8 @@ class ChunkSerializer:
                         headers=extract_table_headers(s.table_html),
                         caption=cap.text if cap else None,
                         caption_element_id=(
-                            element_id(cap.page_no, cap.box_index) if cap else None),
+                            element_id(cap.page_no, cap.box_index) if cap else None
+                        ),
                         token_count=s.token_count,
                     )
                     tables.append(table)
@@ -144,7 +146,8 @@ class ChunkSerializer:
                             placeholder=placeholder,
                             caption=cap.text if cap else None,
                             caption_element_id=(
-                                element_id(cap.page_no, cap.box_index) if cap else None),
+                                element_id(cap.page_no, cap.box_index) if cap else None
+                            ),
                             image=s.image_data,
                         )
                         seen_figures[s.figure_number] = fig
@@ -153,8 +156,11 @@ class ChunkSerializer:
                     else:
                         # further sentences of the same figure box
                         if not s.text.startswith("[Figure"):
-                            fig.ocr_text = ((fig.ocr_text + "\n" + s.text).strip()
-                                            if fig.ocr_text else s.text)
+                            fig.ocr_text = (
+                                (fig.ocr_text + "\n" + s.text).strip()
+                                if fig.ocr_text
+                                else s.text
+                            )
                         # A figure's text can be split across chunks; every
                         # chunk holding part of it links back to it, while
                         # FigureChunk.chunk_id keeps naming the first one.
@@ -166,7 +172,8 @@ class ChunkSerializer:
                     while open_sections and open_sections[-1][0] >= level:
                         open_sections.pop()
                     title = _MD_DECOR_TRAIL_RE.sub(
-                        "", _MD_DECOR_RE.sub("", s.text)).strip()
+                        "", _MD_DECOR_RE.sub("", s.text)
+                    ).strip()
                     section = SectionChunk(
                         id=f"s{len(sections)}",
                         title=title,
@@ -199,7 +206,7 @@ class ChunkSerializer:
         # same or a shallower level (else to the end of the document).
         for i, sec in enumerate(sections):
             end = total_boxes
-            for later in sections[i + 1:]:
+            for later in sections[i + 1 :]:
                 if later.level <= sec.level:
                     end = later.element_span[0]
                     break
@@ -233,9 +240,12 @@ class ChunkSerializer:
         ``chunk_id=None``: it is addressable and reported, and its empty
         rendering is visible in ``TableChunk.text``.
         """
-        chunked = {(s.page_no, s.box_index)
-                   for pc in proto_chunks for s in pc._sentences
-                   if s.is_table_content}
+        chunked = {
+            (s.page_no, s.box_index)
+            for pc in proto_chunks
+            for s in pc._sentences
+            if s.is_table_content
+        }
         missing = []
         for page in self.doc.pages:
             for box_idx, box in enumerate(page.boxes):
@@ -245,17 +255,19 @@ class ChunkSerializer:
                     continue
                 markdown, html = table_content(box)
                 if markdown is None and html is None:
-                    markdown = ""       # nothing rendered at all
-                missing.append(TableChunk(
-                    id="",              # numbered in reading order below
-                    chunk_id=None,
-                    element_id=element_id(page.page_number, box_idx),
-                    page=page.page_number,
-                    bbox=(box.x0, box.y0, box.x1, box.y1),
-                    markdown=markdown,
-                    html=html,
-                    headers=extract_table_headers(html),
-                ))
+                    markdown = ""  # nothing rendered at all
+                missing.append(
+                    TableChunk(
+                        id="",  # numbered in reading order below
+                        chunk_id=None,
+                        element_id=element_id(page.page_number, box_idx),
+                        page=page.page_number,
+                        bbox=(box.x0, box.y0, box.x1, box.y1),
+                        markdown=markdown,
+                        html=html,
+                        headers=extract_table_headers(html),
+                    )
+                )
         return missing
 
     # ── Contextual text ─────────────────────────────────────────────
@@ -282,6 +294,7 @@ class ChunkSerializer:
 
 
 # ── Module-level helpers ────────────────────────────────────────────
+
 
 def _table_address(table) -> tuple:
     """(page, box) reading-order key from a TableChunk's element id."""
@@ -360,8 +373,7 @@ def _group_list_items(sents) -> list[dict]:
 
 def _finalize_list_group(items) -> dict:
     """Build a list group dict from consecutive list-item sentences."""
-    entries = [{"text": s.text, "page": s.page_no, "bbox": s.bbox}
-               for s in items]
+    entries = [{"text": s.text, "page": s.page_no, "bbox": s.bbox} for s in items]
 
     by_page = {}
     for s in items:
@@ -370,12 +382,13 @@ def _finalize_list_group(items) -> dict:
     bboxes = []
     for page_no in sorted(by_page):
         page_boxes = by_page[page_no]
-        bboxes.append((
-            page_no,
-            min(b[0] for b in page_boxes),
-            min(b[1] for b in page_boxes),
-            max(b[2] for b in page_boxes),
-            max(b[3] for b in page_boxes),
-        ))
+        bboxes.append(
+            (
+                page_no,
+                min(b[0] for b in page_boxes),
+                min(b[1] for b in page_boxes),
+                max(b[2] for b in page_boxes),
+                max(b[3] for b in page_boxes),
+            )
+        )
     return {"items": entries, "bboxes": bboxes}
-

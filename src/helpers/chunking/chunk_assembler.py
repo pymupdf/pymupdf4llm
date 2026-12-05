@@ -7,7 +7,14 @@ Assembly never re-tokenizes or re-joins chunk text; ``ProtoChunk.text``
 stays empty until serialization.
 """
 
-from .models import SentenceUnit, ProtoChunk, union_bbox, group_bboxes, horizontal_overlap_ratio, caption_matches_element
+from .models import (
+    ProtoChunk,
+    SentenceUnit,
+    caption_matches_element,
+    group_bboxes,
+    horizontal_overlap_ratio,
+    union_bbox,
+)
 
 _ELEMENT_TYPES = frozenset({"table", "figure", "list"})
 
@@ -35,7 +42,9 @@ class ChunkAssembler:
 
     # ── Step C: Initial assembly ─────────────────────────────────────
 
-    def assemble(self, sents: list[SentenceUnit], scores: list[float]) -> list[ProtoChunk]:
+    def assemble(
+        self, sents: list[SentenceUnit], scores: list[float]
+    ) -> list[ProtoChunk]:
         """Form initial chunks from sentences + boundary scores.
 
         A new chunk starts when:
@@ -61,8 +70,10 @@ class ChunkAssembler:
                 do_break = current_tokens + next_sent.token_count > self.max_tokens
 
             # Never split sentences from the same box — they share a bbox
-            if do_break and (next_sent.box_index == current_sents[-1].box_index
-                             and next_sent.page_no == current_sents[-1].page_no):
+            if do_break and (
+                next_sent.box_index == current_sents[-1].box_index
+                and next_sent.page_no == current_sents[-1].page_no
+            ):
                 do_break = False
 
             if do_break:
@@ -188,16 +199,22 @@ class ChunkAssembler:
                 # those shared sentences to the next chunk — but only if
                 # the moved run plus this sentence still fits the budget.
                 split_point = len(current)
-                if (sent.box_index == current[-1].box_index
-                        and sent.page_no == current[-1].page_no):
+                if (
+                    sent.box_index == current[-1].box_index
+                    and sent.page_no == current[-1].page_no
+                ):
                     # Find where this box_index started in current
                     bi = sent.box_index
                     pg = sent.page_no
                     j = len(current) - 1
-                    while j > 0 and current[j].box_index == bi and current[j].page_no == pg:
+                    while (
+                        j > 0
+                        and current[j].box_index == bi
+                        and current[j].page_no == pg
+                    ):
                         j -= 1
                     if j > 0:  # don't empty the entire current
-                        carry_tokens = sum(s.token_count for s in current[j + 1:])
+                        carry_tokens = sum(s.token_count for s in current[j + 1 :])
                         if carry_tokens + sent.token_count <= self.max_tokens:
                             split_point = j + 1
 
@@ -261,8 +278,11 @@ class ChunkAssembler:
         # is "heading" only for lone headings, so without this a lone parent
         # heading would swallow the following "child heading + body" chunk
         # and cross the section boundary respect_section_starts protects.
-        if (self.respect_section_starts and b._sentences
-                and b._sentences[0].is_heading_hint):
+        if (
+            self.respect_section_starts
+            and b._sentences
+            and b._sentences[0].is_heading_hint
+        ):
             return False
         if a.token_count + b.token_count > self.max_tokens:
             return False
@@ -295,7 +315,8 @@ class ChunkAssembler:
     def _caption_target_matches(caption_chunk: ProtoChunk, element_type: str) -> bool:
         """Check if caption's target type matches the element type."""
         target_types = {
-            s.caption_target_type for s in caption_chunk._sentences
+            s.caption_target_type
+            for s in caption_chunk._sentences
             if s.caption_target_type
         }
         if not target_types:
@@ -352,8 +373,11 @@ class ChunkAssembler:
         # backward would attach a section's head to the previous section's
         # tail. (primary_type is "heading" only for lone headings, so
         # the check above does not cover heading+content chunks — D18.)
-        if (self.respect_section_starts and b._sentences
-                and b._sentences[0].is_heading_hint):
+        if (
+            self.respect_section_starts
+            and b._sentences
+            and b._sentences[0].is_heading_hint
+        ):
             return False
         # table_mode="isolate": table chunks stay separate in budget merge
         # (semantic merge heading+table / caption+table is still allowed)
@@ -363,21 +387,27 @@ class ChunkAssembler:
         if a.token_count + b.token_count > self.max_tokens:
             return False
         # Nothing to gain: both sides already reach the floor.
-        if (self.min_tokens > 0
-                and a.token_count >= self.min_tokens
-                and b.token_count >= self.min_tokens):
+        if (
+            self.min_tokens > 0
+            and a.token_count >= self.min_tokens
+            and b.token_count >= self.min_tokens
+        ):
             return False
         return True
 
     # ── Helpers ──────────────────────────────────────────────────────
 
     @staticmethod
-    def _has_horizontal_overlap(bbox_a: tuple, bbox_b: tuple, min_ratio: float = 0.3) -> bool:
+    def _has_horizontal_overlap(
+        bbox_a: tuple, bbox_b: tuple, min_ratio: float = 0.3
+    ) -> bool:
         """Check if two single bboxes have sufficient horizontal overlap."""
         return horizontal_overlap_ratio(bbox_a, bbox_b) >= min_ratio
 
     @staticmethod
-    def _any_bbox_overlap(bboxes_a: list, bboxes_b: list, min_ratio: float = 0.3) -> bool:
+    def _any_bbox_overlap(
+        bboxes_a: list, bboxes_b: list, min_ratio: float = 0.3
+    ) -> bool:
         """Check if any bbox from list a overlaps horizontally with any from list b.
 
         Handles both 4-tuple (x0,y0,x1,y1) and 5-tuple (page,x0,y0,x1,y1).
@@ -400,9 +430,7 @@ class ChunkAssembler:
 
         bboxes = _group_bboxes_by_page(sents)
 
-        box_indices = list(dict.fromkeys(
-            (s.page_no, s.box_index) for s in sents
-        ))
+        box_indices = list(dict.fromkeys((s.page_no, s.box_index) for s in sents))
 
         return ProtoChunk(
             chunk_id=chunk_id,
@@ -512,6 +540,7 @@ def _group_bboxes_by_page(sents) -> list[tuple]:
 def _flush_list_run(items) -> list[tuple]:
     """Union consecutive list-item sentences into one bbox per page."""
     from collections import defaultdict
+
     by_page = defaultdict(list)
     for s in items:
         by_page[s.page_no].append(s.bbox)
@@ -529,6 +558,7 @@ def _flush_list_run(items) -> list[tuple]:
 def _union_per_page(page_bboxes: list[tuple]) -> list[tuple]:
     """Union all bboxes on each page into a single bbox per page."""
     from collections import defaultdict
+
     by_page = defaultdict(list)
     for pb in page_bboxes:
         page, x0, y0, x1, y1 = pb
@@ -547,6 +577,7 @@ def _regroup_page_bboxes(page_bboxes: list[tuple]) -> list[tuple]:
     Preserves page info while merging compatible bboxes within each page.
     """
     from collections import defaultdict
+
     by_page = defaultdict(list)
     for pb in page_bboxes:
         page, x0, y0, x1, y1 = pb

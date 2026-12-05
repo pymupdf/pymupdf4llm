@@ -30,6 +30,7 @@ class SentenceUnit:
 
     For table/figure boxes, this represents the entire box content as one unit.
     """
+
     sent_id: int
     text: str
     norm_text: str
@@ -86,6 +87,7 @@ class ProtoChunk:
     serialization time (``unit_range`` + precomputed token sums keep
     assembly free of repeated joining/tokenizing).
     """
+
     chunk_id: int
     sent_ids: list = field(default_factory=list)
     text: str = ""
@@ -99,8 +101,12 @@ class ProtoChunk:
     bboxes: list = field(default_factory=list)  # list of (page, x0, y0, x1, y1)
 
     # Structure
-    primary_type: Optional[str] = None  # primary type: paragraph, table, list, figure, ...
-    types: list = field(default_factory=list)  # all types present, e.g. ["heading", "table"]
+    primary_type: Optional[str] = (
+        None  # primary type: paragraph, table, list, figure, ...
+    )
+    types: list = field(
+        default_factory=list
+    )  # all types present, e.g. ["heading", "table"]
 
     # References to SentenceUnits (kept for split/merge)
     _sentences: list = field(default_factory=list, repr=False)
@@ -113,12 +119,13 @@ class Element:
     The registry keeps every box — including header/footer boxes excluded
     from chunk text — so nothing the parser saw is unreachable (D8).
     """
-    id: str        # element_id(page, box) — public contract
+
+    id: str  # element_id(page, box) — public contract
     page: int
     box: int
     boxclass: str
-    bbox: tuple    # (x0, y0, x1, y1)
-    text: str      # canonical markdown rendering ("" when nothing renders)
+    bbox: tuple  # (x0, y0, x1, y1)
+    text: str  # canonical markdown rendering ("" when nothing renders)
     is_header_footer: bool = False
 
 
@@ -131,8 +138,9 @@ class TableChunk:
     canonical rendering; otherwise markdown is canonical (possibly ``""``
     for a degenerate table) and html is None (D15).
     """
-    id: str                    # "t{n}"
-    chunk_id: Optional[str]    # owning chunk id ("c{n}"), None if unchunked
+
+    id: str  # "t{n}"
+    chunk_id: Optional[str]  # owning chunk id ("c{n}"), None if unchunked
     element_id: str
     page: int
     bbox: tuple
@@ -141,7 +149,7 @@ class TableChunk:
     headers: list = field(default_factory=list)  # header cell texts (from <th>)
     caption: Optional[str] = None
     caption_element_id: Optional[str] = None
-    section_id: Optional[str] = None             # "s{n}" of innermost section
+    section_id: Optional[str] = None  # "s{n}" of innermost section
     token_count: int = 0
 
     @property
@@ -155,14 +163,17 @@ class TableChunk:
 @dataclass
 class FigureChunk:
     """A figure/formula exposed in the figures view; links back to its chunk."""
-    id: str                    # "f{n}"
+
+    id: str  # "f{n}"
     chunk_id: Optional[str]
     element_id: str
     page: int
-    bbox: tuple                # re-render address for vision pipelines
+    bbox: tuple  # re-render address for vision pipelines
     boxclass: str = "picture"
-    ocr_text: Optional[str] = None  # text extracted inside the figure (None → OCR candidate)
-    placeholder: str = ""      # "[Figure f{n}: WxH]" when the figure has no text
+    ocr_text: Optional[str] = (
+        None  # text extracted inside the figure (None → OCR candidate)
+    )
+    placeholder: str = ""  # "[Figure f{n}: WxH]" when the figure has no text
     caption: Optional[str] = None
     caption_element_id: Optional[str] = None
     section_id: Optional[str] = None
@@ -176,16 +187,17 @@ class FigureChunk:
 @dataclass
 class SectionChunk:
     """A section (heading span) exposed in the sections view."""
-    id: str                    # "s{n}"
+
+    id: str  # "s{n}"
     title: str
     level: int
     page_start: int
     page_end: int
     heading_element_id: Optional[str] = None
-    path: list = field(default_factory=list)       # titles, root → self
-    element_span: tuple = (0, 0)                   # [start, end) into ChunkedDocument.elements
+    path: list = field(default_factory=list)  # titles, root → self
+    element_span: tuple = (0, 0)  # [start, end) into ChunkedDocument.elements
     child_chunk_ids: list = field(default_factory=list)  # chunks under this section
-    token_count: int = 0                           # sum over child chunks
+    token_count: int = 0  # sum over child chunks
 
     _elements: tuple = field(default=(), repr=False, compare=False)
 
@@ -193,14 +205,14 @@ class SectionChunk:
     def text(self) -> str:
         """Section body text, assembled lazily from the element registry."""
         return "\n\n".join(
-            e.text for e in self._elements
-            if e.text and not e.is_header_footer
+            e.text for e in self._elements if e.text and not e.is_header_footer
         )
 
 
 @dataclass
 class SectionNode:
     """A node in ChunkedDocument.hierarchy (root has level 0, no section)."""
+
     title: str = ""
     level: int = 0
     section_id: Optional[str] = None
@@ -211,18 +223,19 @@ class SectionNode:
 class ChunkMetadata:
     """Metadata attached to a final chunk (payload-ready: every field is
     json-safe and lands in ``to_dicts()`` as-is)."""
+
     page_start: int = 0
     page_end: int = 0
     bboxes: list = field(default_factory=list)  # list of (page, x0, y0, x1, y1)
-    types: list = field(default_factory=list)   # element types present, in order
-    section_id: Optional[str] = None                 # "s{n}" of innermost section
+    types: list = field(default_factory=list)  # element types present, in order
+    section_id: Optional[str] = None  # "s{n}" of innermost section
     section_path: list = field(default_factory=list)  # human-facing citation path
     token_count: int = 0
-    element_ids: list = field(default_factory=list)   # ["p{page}.b{box}", ...]
+    element_ids: list = field(default_factory=list)  # ["p{page}.b{box}", ...]
 
     # Bidirectional links into the document views
-    table_ids: list = field(default_factory=list)    # ["t0", ...]
-    figure_ids: list = field(default_factory=list)   # ["f1", ...]
+    table_ids: list = field(default_factory=list)  # ["t0", ...]
+    figure_ids: list = field(default_factory=list)  # ["f1", ...]
 
     # Logical list groups within this chunk
     lists: list = field(default_factory=list)
@@ -251,7 +264,8 @@ class Chunk:
     keep them beside the chunk (its id is the stable key) rather than on
     it.
     """
-    id: str                    # "c{n}" (budget-local: changes across reassemble_chunks)
+
+    id: str  # "c{n}" (budget-local: changes across reassemble_chunks)
     text: str
     tagged_content: str = ""
     metadata: ChunkMetadata = field(default_factory=ChunkMetadata)
@@ -280,7 +294,9 @@ def caption_matches_element(caption, element) -> bool:
     """
     if not caption.is_caption:
         return False
-    if not (element.is_table_content or element.is_figure_related or element.is_list_item):
+    if not (
+        element.is_table_content or element.is_figure_related or element.is_list_item
+    ):
         return False
     if caption.caption_target_type is None:
         return True
@@ -307,14 +323,14 @@ def horizontal_overlap_ratio(bbox_a: tuple, bbox_b: tuple) -> float:
 
 def union_bbox(bboxes) -> tuple:
     """Compute the union bounding box from an iterable of (x0, y0, x1, y1) tuples."""
-    x0 = y0 = float('inf')
-    x1 = y1 = float('-inf')
+    x0 = y0 = float("inf")
+    x1 = y1 = float("-inf")
     for bx0, by0, bx1, by1 in bboxes:
         x0 = min(x0, bx0)
         y0 = min(y0, by0)
         x1 = max(x1, bx1)
         y1 = max(y1, by1)
-    if x0 == float('inf'):
+    if x0 == float("inf"):
         return (0, 0, 0, 0)
     return (x0, y0, x1, y1)
 

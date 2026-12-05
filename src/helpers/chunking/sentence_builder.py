@@ -21,16 +21,16 @@ from .text_source import (
 # character of the rendered markdown, which the chunk-text contract
 # requires (chunk text == to_markdown rendering, up to whitespace).
 _SENT_END_EN = re.compile(
-    r'[.!?]'              # sentence-ending punctuation
-    r'\s*["\'\)\]]*'      # optional closing quotes/brackets
-    r'(\s+)'              # boundary whitespace (the only removed span)
-    r'(?=[A-Z"\'\(\[])'   # before uppercase or opening quote/bracket
+    r"[.!?]"  # sentence-ending punctuation
+    r'\s*["\'\)\]]*'  # optional closing quotes/brackets
+    r"(\s+)"  # boundary whitespace (the only removed span)
+    r'(?=[A-Z"\'\(\[])'  # before uppercase or opening quote/bracket
 )
 
 _SENT_END_MULTI = re.compile(
-    r'[.!?。！？]'
+    r"[.!?。！？]"
     r'\s*["\'\)\]」』]*'
-    r'(\s*)'
+    r"(\s*)"
     r'(?=[A-Z가-힣ㄱ-ㅎㅏ-ㅣ一-鿿"\'\(\[「『]|$)'
 )
 
@@ -49,7 +49,7 @@ def _split_sentence_text(text: str, pattern) -> list[str]:
     pieces = []
     pos = 0
     for m in pattern.finditer(text):
-        piece = text[pos:m.start(1)].strip()
+        piece = text[pos : m.start(1)].strip()
         if piece:
             pieces.append(piece)
         pos = m.end(1)
@@ -58,18 +58,19 @@ def _split_sentence_text(text: str, pattern) -> list[str]:
         pieces.append(tail)
     return pieces
 
+
 # Whitespace normalization
-_MULTI_SPACE = re.compile(r'[ \t]+')
+_MULTI_SPACE = re.compile(r"[ \t]+")
 
 # Leading markdown decoration (heading marks, styles, quotes)
-_MD_DECORATION = re.compile(r'^[#>*_`\s]+')
+_MD_DECORATION = re.compile(r"^[#>*_`\s]+")
 
 # Caption detection patterns
 _CAPTION_PATTERNS = [
-    re.compile(r'^(?:figure|fig\.?\s*)\s*\d+(?:[.\-]\d+)*', re.IGNORECASE),
-    re.compile(r'^(?:table|tbl\.?\s*)\s*\d+(?:[.\-]\d+)*', re.IGNORECASE),
-    re.compile(r'^\(\s*[a-z0-9]\s*\)', re.IGNORECASE),
-    re.compile(r'^(?:source|notes?)\s*:', re.IGNORECASE),
+    re.compile(r"^(?:figure|fig\.?\s*)\s*\d+(?:[.\-]\d+)*", re.IGNORECASE),
+    re.compile(r"^(?:table|tbl\.?\s*)\s*\d+(?:[.\-]\d+)*", re.IGNORECASE),
+    re.compile(r"^\(\s*[a-z0-9]\s*\)", re.IGNORECASE),
+    re.compile(r"^(?:source|notes?)\s*:", re.IGNORECASE),
 ]
 
 
@@ -97,13 +98,13 @@ def _detect_caption(text: str) -> tuple[bool, Optional[str]]:
 def _normalize_text(text: str) -> str:
     """Normalize text for comparison: lowercase, collapse whitespace."""
     t = text.strip().lower()
-    t = _MULTI_SPACE.sub(' ', t)
+    t = _MULTI_SPACE.sub(" ", t)
     return t
 
 
 def _strip_md_decoration(text: str) -> str:
     """Strip leading markdown decoration for pattern matching (captions, TOC)."""
-    return _MD_DECORATION.sub('', text)
+    return _MD_DECORATION.sub("", text)
 
 
 def _get_dominant_font(textlines: list[dict]) -> tuple[float, int]:
@@ -127,6 +128,7 @@ def _get_dominant_font(textlines: list[dict]) -> tuple[float, int]:
 
 def _compute_bbox_union(textlines: list[dict]) -> tuple:
     """Compute the union bounding box of all textlines."""
+
     def _iter_bboxes():
         for tl in textlines:
             bbox = tl.get("bbox")
@@ -136,11 +138,13 @@ def _compute_bbox_union(textlines: list[dict]) -> tuple:
                 yield (float(bbox[0]), float(bbox[1]), float(bbox[2]), float(bbox[3]))
             except (TypeError, IndexError):
                 continue
+
     return union_bbox(_iter_bboxes())
 
 
-def _boxclass_to_hints(boxclass: str, toc=None, page_no=None, text=None,
-                       header_level=None):
+def _boxclass_to_hints(
+    boxclass: str, toc=None, page_no=None, text=None, header_level=None
+):
     """Map LayoutBox.boxclass to structure hint flags.
 
     Returns only non-default values (SentenceUnit defaults handle the rest).
@@ -152,11 +156,11 @@ def _boxclass_to_hints(boxclass: str, toc=None, page_no=None, text=None,
     unleveled.
     """
     if boxclass == "title":
-        return {"is_heading_hint": True,
-                "heading_level_hint": header_level or 1}
+        return {"is_heading_hint": True, "heading_level_hint": header_level or 1}
     if boxclass == "section-header":
         level = header_level or (
-            _match_toc_level(toc, page_no, text) if toc and text else None)
+            _match_toc_level(toc, page_no, text) if toc and text else None
+        )
         return {"is_heading_hint": True, "heading_level_hint": level or 2}
     if boxclass == "list-item":
         return {"is_list_item": True}
@@ -242,13 +246,17 @@ class SentenceBuilder:
         units = self._renumber_sent_ids(units)
 
         for i in range(len(units) - 1):
-            if units[i + 1].line_gap_before is not None and units[i].page_no == units[i + 1].page_no:
+            if (
+                units[i + 1].line_gap_before is not None
+                and units[i].page_no == units[i + 1].page_no
+            ):
                 units[i].line_gap_after = units[i + 1].line_gap_before
 
         return units
 
-    def _process_box(self, page, box_idx, box, sent_id_start, toc, prev_unit,
-                     list_item_levels=None) -> list[SentenceUnit]:
+    def _process_box(
+        self, page, box_idx, box, sent_id_start, toc, prev_unit, list_item_levels=None
+    ) -> list[SentenceUnit]:
         """Process a single LayoutBox into SentenceUnits."""
         boxclass = box.boxclass
 
@@ -261,61 +269,82 @@ class SentenceBuilder:
             self._figure_count += 1
             if not box.textlines:
                 return self._figure_as_unit(page, box_idx, box, sent_id_start, toc)
-            units = self._split_sentences(page, box_idx, box, sent_id_start, toc,
-                                          prev_unit, list_item_levels)
+            units = self._split_sentences(
+                page, box_idx, box, sent_id_start, toc, prev_unit, list_item_levels
+            )
             for u in units:
                 u.figure_number = self._figure_count
             return units
 
         if box.textlines:
-            return self._split_sentences(page, box_idx, box, sent_id_start, toc,
-                                         prev_unit, list_item_levels)
+            return self._split_sentences(
+                page, box_idx, box, sent_id_start, toc, prev_unit, list_item_levels
+            )
 
         return []
 
-    def _table_as_unit(self, page, box_idx, box, sent_id_start, toc) -> list[SentenceUnit]:
+    def _table_as_unit(
+        self, page, box_idx, box, sent_id_start, toc
+    ) -> list[SentenceUnit]:
         """Create a single SentenceUnit for a table box."""
         table_md, table_html = table_content(box)
         text = box_to_markdown(page, box, box_idx).strip()
         if not text:
             return []
 
-        hints = _boxclass_to_hints(box.boxclass, toc, page.page_number, text,
-                                    header_level=getattr(box, 'header_level', None))
-        return [SentenceUnit(
-            sent_id=sent_id_start,
-            text=text,
-            norm_text=_normalize_text(text),
-            page_no=page.page_number,
-            box_index=box_idx,
-            boxclass=box.boxclass,
-            bbox=(box.x0, box.y0, box.x1, box.y1),
-            table_markdown=table_md or None,
-            table_html=table_html,
-            **hints,
-        )]
+        hints = _boxclass_to_hints(
+            box.boxclass,
+            toc,
+            page.page_number,
+            text,
+            header_level=getattr(box, "header_level", None),
+        )
+        return [
+            SentenceUnit(
+                sent_id=sent_id_start,
+                text=text,
+                norm_text=_normalize_text(text),
+                page_no=page.page_number,
+                box_index=box_idx,
+                boxclass=box.boxclass,
+                bbox=(box.x0, box.y0, box.x1, box.y1),
+                table_markdown=table_md or None,
+                table_html=table_html,
+                **hints,
+            )
+        ]
 
-    def _figure_as_unit(self, page, box_idx, box, sent_id_start, toc) -> list[SentenceUnit]:
+    def _figure_as_unit(
+        self, page, box_idx, box, sent_id_start, toc
+    ) -> list[SentenceUnit]:
         """Create a single SentenceUnit for a figure/formula without text."""
         text = figure_placeholder(self._figure_count, box)
-        hints = _boxclass_to_hints(box.boxclass, toc, page.page_number, text,
-                                    header_level=getattr(box, 'header_level', None))
+        hints = _boxclass_to_hints(
+            box.boxclass,
+            toc,
+            page.page_number,
+            text,
+            header_level=getattr(box, "header_level", None),
+        )
         image_data = box.image if isinstance(box.image, bytes) else None
-        return [SentenceUnit(
-            sent_id=sent_id_start,
-            text=text,
-            norm_text=_normalize_text(text),
-            page_no=page.page_number,
-            box_index=box_idx,
-            boxclass=box.boxclass,
-            bbox=(box.x0, box.y0, box.x1, box.y1),
-            figure_number=self._figure_count,
-            image_data=image_data,
-            **hints,
-        )]
+        return [
+            SentenceUnit(
+                sent_id=sent_id_start,
+                text=text,
+                norm_text=_normalize_text(text),
+                page_no=page.page_number,
+                box_index=box_idx,
+                boxclass=box.boxclass,
+                bbox=(box.x0, box.y0, box.x1, box.y1),
+                figure_number=self._figure_count,
+                image_data=image_data,
+                **hints,
+            )
+        ]
 
-    def _split_sentences(self, page, box_idx, box, sent_id_start, toc, prev_unit,
-                         list_item_levels=None) -> list[SentenceUnit]:
+    def _split_sentences(
+        self, page, box_idx, box, sent_id_start, toc, prev_unit, list_item_levels=None
+    ) -> list[SentenceUnit]:
         """Split a box's rendered markdown into sentence-level SentenceUnits."""
         textlines = box.textlines
         if not textlines:
@@ -336,13 +365,25 @@ class SentenceBuilder:
 
         # Match patterns against text without markdown decoration
         plain = _strip_md_decoration(joined)
-        hints = _boxclass_to_hints(box.boxclass, toc, page.page_number, plain,
-                                    header_level=getattr(box, 'header_level', None))
+        hints = _boxclass_to_hints(
+            box.boxclass,
+            toc,
+            page.page_number,
+            plain,
+            header_level=getattr(box, "header_level", None),
+        )
 
         # Detect captions in non-caption boxclass text boxes
         if not hints.get("is_caption") and box.boxclass not in (
-            "title", "section-header", "table", "table-fallback",
-            "picture", "formula", "footnote", "page-header", "page-footer",
+            "title",
+            "section-header",
+            "table",
+            "table-fallback",
+            "picture",
+            "formula",
+            "footnote",
+            "page-header",
+            "page-footer",
         ):
             is_cap, cap_target = _detect_caption(plain)
             if is_cap:
@@ -353,8 +394,10 @@ class SentenceBuilder:
         # Multi-block markdown (code blocks, multi-item lists, multi-note
         # footnotes) contains newlines and must never be sentence-split.
         keep_single = (
-            hints.get("is_heading_hint") or hints.get("is_footnote")
-            or hints.get("is_header_footer") or hints.get("is_caption")
+            hints.get("is_heading_hint")
+            or hints.get("is_footnote")
+            or hints.get("is_header_footer")
+            or hints.get("is_caption")
             or hints.get("is_list_item")
             or "\n" in joined
         )
@@ -367,36 +410,40 @@ class SentenceBuilder:
 
         if keep_single:
             bbox = _compute_bbox_union(textlines)
-            return [SentenceUnit(
-                sent_id=sent_id_start,
-                text=joined,
-                norm_text=_normalize_text(joined),
-                page_no=page.page_number,
-                box_index=box_idx,
-                boxclass=box.boxclass,
-                bbox=bbox,
-                font_size_dominant=font_size,
-                font_flags_dominant=font_flags,
-                line_gap_before=first_gap,
-                **hints,
-            )]
+            return [
+                SentenceUnit(
+                    sent_id=sent_id_start,
+                    text=joined,
+                    norm_text=_normalize_text(joined),
+                    page_no=page.page_number,
+                    box_index=box_idx,
+                    boxclass=box.boxclass,
+                    bbox=bbox,
+                    font_size_dominant=font_size,
+                    font_flags_dominant=font_flags,
+                    line_gap_before=first_gap,
+                    **hints,
+                )
+            ]
 
         box_bbox = _compute_bbox_union(textlines)
         units = []
         for i, sent_text in enumerate(sentences):
-            units.append(SentenceUnit(
-                sent_id=sent_id_start + i,
-                text=sent_text,
-                norm_text=_normalize_text(sent_text),
-                page_no=page.page_number,
-                box_index=box_idx,
-                boxclass=box.boxclass,
-                bbox=box_bbox,  # approximate: use whole box bbox
-                font_size_dominant=font_size,
-                font_flags_dominant=font_flags,
-                line_gap_before=first_gap if i == 0 else None,
-                **hints,
-            ))
+            units.append(
+                SentenceUnit(
+                    sent_id=sent_id_start + i,
+                    text=sent_text,
+                    norm_text=_normalize_text(sent_text),
+                    page_no=page.page_number,
+                    box_index=box_idx,
+                    boxclass=box.boxclass,
+                    bbox=box_bbox,  # approximate: use whole box bbox
+                    font_size_dominant=font_size,
+                    font_flags_dominant=font_flags,
+                    line_gap_before=first_gap if i == 0 else None,
+                    **hints,
+                )
+            )
 
         return units
 
@@ -408,7 +455,9 @@ class SentenceBuilder:
         if not doc.pages or len(doc.pages) < 3:
             return set()
 
-        hf_texts = defaultdict(list)  # (boxclass, y_bucket, text_norm) -> [(page_no, box_idx)]
+        hf_texts = defaultdict(
+            list
+        )  # (boxclass, y_bucket, text_norm) -> [(page_no, box_idx)]
 
         for page in doc.pages:
             for box_idx, box in enumerate(page.boxes):
@@ -416,7 +465,9 @@ class SentenceBuilder:
                     text = _normalize_text(box_to_markdown(page, box, box_idx))
                     if text:
                         y_bucket = round(box.y0 / 10) * 10  # bucket by ~10pt
-                        hf_texts[(box.boxclass, y_bucket, text)].append((page.page_number, box_idx))
+                        hf_texts[(box.boxclass, y_bucket, text)].append(
+                            (page.page_number, box_idx)
+                        )
 
         threshold = max(2, len(doc.pages) * 0.5)
         repeated = set()
@@ -429,8 +480,9 @@ class SentenceBuilder:
 
     # ── Header/Footer same-line merge ─────────────────────────────────
 
-    def _merge_same_page_hf_units(self, units: list[SentenceUnit],
-                                   y_tolerance: float = 20.0) -> list[SentenceUnit]:
+    def _merge_same_page_hf_units(
+        self, units: list[SentenceUnit], y_tolerance: float = 20.0
+    ) -> list[SentenceUnit]:
         """Merge consecutive same-page, same-boxclass HF units sharing a y-band."""
         if not units:
             return units
@@ -449,9 +501,11 @@ class SentenceBuilder:
             j = i + 1
             while j < len(units):
                 nxt = units[j]
-                if (nxt.is_header_footer
-                        and nxt.page_no == u.page_no
-                        and nxt.boxclass == u.boxclass):
+                if (
+                    nxt.is_header_footer
+                    and nxt.page_no == u.page_no
+                    and nxt.boxclass == u.boxclass
+                ):
                     group.append(nxt)
                     j += 1
                 else:
@@ -469,8 +523,9 @@ class SentenceBuilder:
         return result
 
     @staticmethod
-    def _group_by_y_band(units: list[SentenceUnit],
-                         y_tolerance: float) -> list[list[SentenceUnit]]:
+    def _group_by_y_band(
+        units: list[SentenceUnit], y_tolerance: float
+    ) -> list[list[SentenceUnit]]:
         """Group units by y-center proximity (greedy clustering)."""
         sorted_units = sorted(units, key=lambda u: (u.bbox[1] + u.bbox[3]) / 2)
         bands: list[list[SentenceUnit]] = []
