@@ -4,7 +4,6 @@ import os
 import pymupdf
 from pymupdf import mupdf
 
-
 # maximum pixel count for OCR, default 10 millions
 MAX_PIXELS = int(os.getenv("PYMUPDF_MAX_OCRSIZE", 10)) * 10**6
 
