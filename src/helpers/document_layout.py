@@ -1124,7 +1124,10 @@ class ParsedDocument:
                     string_lengths.append(len(md_string))
                     continue
                 if not hasattr(box, "textlines"):
-                    print(f"Warning: box {btype} has no textlines")
+                    print(
+                        f"box {btype} has no textlines",
+                        file=INFO_MESSAGES,
+                    )
                     string_lengths.append(len(md_string))
                     continue
                 if btype == "title":
@@ -1203,7 +1206,10 @@ class ParsedDocument:
         Serialize ParsedDocument to plain text. Optionally omit page headers or footers.
         """
         if table_format not in tabulate.tabulate_formats:
-            print(f"Warning: invalid table format '{table_format}', using 'grid'.")
+            print(
+                f"Invalid table format '{table_format}', using 'grid'.",
+                file=INFO_MESSAGES,
+            )
             table_format = "grid"
 
         if page_chunks:
@@ -1276,6 +1282,7 @@ class ParsedDocument:
     def to_chunks(self, **kwargs):
         """Chunk the document into retrieval-friendly pieces using layout signals."""
         from pymupdf4llm.helpers.chunking import to_chunks
+
         return to_chunks(self, **kwargs)
 
 
@@ -1307,7 +1314,10 @@ def select_ocr_function():
         rapidocr_available = True
         paddleocr_available = True  # for now: we have no own paddleocr yet
     else:  # no RapidOCR backend detected: print a warning
-        print("Warning: RapidOCR is missing. Install for much improved OCR results.", file=INFO_MESSAGES)
+        print(
+            "Warning: RapidOCR is missing. Install for much improved OCR results.",
+            file=INFO_MESSAGES,
+        )
 
     if {tessdata, rapidocr_available, paddleocr_available} == {None, False, False}:
         return None
@@ -1368,7 +1378,7 @@ def make_ocr_decision(page, use_ocr):
     if use_ocr == OCRMode.NEVER:
         return False, 0, False
 
-    page_analysis = utils.analyze_page(page)
+    page_analysis = utils.analyze_page(page, replace_ocr=False)
 
     only_text = (
         page_analysis.get("img_area", 0) == 0
@@ -1378,9 +1388,12 @@ def make_ocr_decision(page, use_ocr):
 
     # if > 0 then all text is from previous OCR
     ocr_spans = page_analysis.get("ocr_spans", 0)
-    if ocr_spans and use_ocr in (OCRMode.FORCE_KEEP_OLD, OCRMode.SELECT_KEEP_OLD):
-        # return False if old OCR should be kept
-        return False, ocr_spans, only_text
+    if ocr_spans:
+        if use_ocr in (OCRMode.FORCE_KEEP_OLD, OCRMode.SELECT_KEEP_OLD):
+            # return False if old OCR should be kept
+            return False, ocr_spans, only_text
+        # return True if old OCR should be dropped and new OCR done
+        return True, ocr_spans, only_text
 
     if use_ocr in (OCRMode.FORCE_DROP_OLD, OCRMode.FORCE_KEEP_OLD) and not only_text:
         # return True if old OCR should be dropped and new OCR done
@@ -1401,7 +1414,7 @@ def parse_document(
     embed_images=False,
     write_images=False,
     force_text=False,
-    use_ocr=OCRMode.SELECT_KEEP_OLD,
+    use_ocr=OCRMode.SELECT_DROP_OLD,
     force_ocr=False,
     ocr_language="eng",
     ocr_function=None,
@@ -1447,14 +1460,6 @@ def parse_document(
         mypdf = pymupdf._as_pdf_document(mydoc)
         root = mupdf.pdf_dict_get(mupdf.pdf_trailer(mypdf), pymupdf.PDF_NAME("Root"))
         root.pdf_dict_del(pymupdf.PDF_NAME("StructTreeRoot"))
-    else:
-        use_ocr = OCRMode.NEVER
-        if force_ocr:
-            print(
-                "Warning: OCR disabled because document is no PDF.",
-                file=INFO_MESSAGES,
-            )
-        force_ocr = False
 
     if embed_images and write_images:
         raise ValueError("Cannot both embed and write images.")
@@ -1476,7 +1481,15 @@ def parse_document(
     document.embed_images = embed_images
     document.write_images = write_images
 
+    if force_ocr and use_ocr not in (OCRMode.SELECT_DROP_OLD, True):
+        raise ValueError(f"'{force_ocr=}' and '{use_ocr=}' are inconsistent.")
+
     if force_ocr:
+        print(
+            "'force_ocr' is deprecated and will be removed in future versions.\n"
+            "Use 'use_ocr=OCRMode.FORCE_KEEP_OLD' instead.",
+            file=INFO_MESSAGES,
+        )
         use_ocr = OCRMode.FORCE_KEEP_OLD
 
     if use_ocr:
@@ -1491,15 +1504,17 @@ def parse_document(
     else:
         document.use_ocr = OCRMode.NEVER
 
+    if not mydoc.is_pdf and use_ocr > 2:
+        print("OCR disabled because document is no PDF.", file=INFO_MESSAGES)
+        use_ocr = OCRMode.NEVER
+
     if not callable(ocr_function):
-        if document.use_ocr in (
-            OCRMode.FORCE_DROP_OLD,
-            OCRMode.FORCE_KEEP_OLD,
-        ):
-            raise ValueError("Force OCR is True but no OCR engine available.")
         if document.use_ocr != OCRMode.NEVER:
-            print("Warning: No OCR engine available, OCR disabled.")
-            document.use_ocr = OCRMode.NEVER
+            print(
+                "No OCR engine available, OCR disabled.",
+                file=INFO_MESSAGES,
+            )
+        document.use_ocr = OCRMode.NEVER
 
     if pages is None:
         page_filter = range(mydoc.page_count)

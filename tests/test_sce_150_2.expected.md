@@ -1,22 +1,28 @@
-|||SUNDAY,<br>|<br>|NO<br>CO|VEM<br>NTE|BER4,2007<br>NTS|
-|---|---|---|---|---|---|---|
-|SECTIONS<br>|“HEADI<br>|G<br>|||<br>||
-|2|ARTS<br>|&LEIS<br>|RE<br>|.<br>|<br>.|.|
-||HOLIDA<br>|YMOVI<br>|ES<br>|.<br>|||
-||BUSIN<br>|ESS..<br>|..<br>|<br>|||
-||WEEK|INREVI|EW|.|||
-|4a|EDUCAT<br>|IONLI<br> <br>|FE|.|||
-||TRAVE|L<br>.|||||
-||MAGAZ<br>|INE:.<br> <br>|..<br>||||
-||<br>DESIG|<br> &LIV|<br>ING|<br>|WI|TER.|
-|7|BOOK|REVIEW|.||||
-||REAL|ESTATE|.|<br>.|||
-||AUTOM|OBILES|=.|..|.||
-||NEW|JERSEY|WEE|KLY|||
-||LONG<br>|ISLAND<br>|WE<br>|EK<br>|LY<br>|.<br>|
-||WESTC|HESTER|WE|EK|LY|.|
-|14|CONNE|CTICUT|WE|EK|LY|.|
-|14|||||||
+# SUNDAY, 
+
+# NOVEMBER 4,CONTENTS 2007 
+
+|SECTIONS|HEADING|PAGES|
+|---|---|---|
+|1|MAIN|44|
+|2|ARTS|24|
+|2A|&<br>LEISURE<br>HOLIDAY MOVIES|36|
+|3|BUSINESS|28|
+|4|WEEK<br>|16|
+|4A|IN<br>REVIEW<br>EDUCATION LIFE|44|
+|5|TRAVEL|16|
+|6|MAGAZINE|88|
+|6-T|DESIGN|140|
+|7|&<br>LIVING WINTER<br>BOOK REVIEW|40|
+|8|<br>SPORTS|10|
+|9|STYLES|26.|
+|11|REAL ESTATE|36|
+|12|AUTOMOBILES|14|
+|14|NEW|28|
+|14|JERSEY<br>WEEKLY<br>LONG|18|
+|14|ISLAND WEEKLY<br>WESTCHESTER WEEKLY|20|
+|14|CONNECTICUT WEEKLY|18|
+|14|THE CITY|20|
 
 
 
