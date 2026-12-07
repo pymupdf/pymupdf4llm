@@ -740,6 +740,9 @@ def convert_batch(
     options["layout_enabled"] = pymupdf4llm._use_layout
 
     _validate_image_output_options(out_dir, options)
+    if {"use_chart", "chart_engine"} & set(options):
+        # each worker process would load its own chart model
+        raise ValueError("chart options not supported by convert_batch")
 
     if workers is None:
         workers = auto_workers(

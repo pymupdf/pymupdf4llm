@@ -15,6 +15,8 @@ Documented deviations from ``to_markdown``:
   dropping it from chunks would lose indexable content.
 - image files / base64 payloads are never inlined into chunk text; images
   travel in metadata.
+- chart tables (``box.chart``) are not rendered into chunks, and picture
+  text is not filtered against them.
 """
 
 from ..document_layout import (

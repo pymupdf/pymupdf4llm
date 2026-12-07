@@ -1012,10 +1012,11 @@ def _nested_table_regions(layout_information, container_clip, html_tables_by_box
     return regions
 
 
-def _drop_spans_in_regions(lines, regions):
+def _drop_spans_in_regions(lines, regions, test=None):
     """Remove spans whose bbox centre falls inside an excluded region; drop
     a line only once it has no spans left. Per-span (not per-line) so
-    unrelated text get_raw_lines joined onto a table's line survives."""
+    unrelated text get_raw_lines joined onto a table's line survives.
+    If 'test' is given, only spans with a true test(span) are removed."""
     if not regions:
         return lines
     kept_lines = []
@@ -1024,11 +1025,165 @@ def _drop_spans_in_regions(lines, regions):
         for span in line["spans"]:
             sx0, sy0, sx1, sy1 = span["bbox"]
             cx, cy = (sx0 + sx1) / 2.0, (sy0 + sy1) / 2.0
-            if not any(r[0] <= cx <= r[2] and r[1] <= cy <= r[3] for r in regions):
+            inside = any(r[0] <= cx <= r[2] and r[1] <= cy <= r[3] for r in regions)
+            if not inside or (test is not None and not test(span)):
                 kept_spans.append(span)
         if kept_spans:
             kept_lines.append({"bbox": line["bbox"], "spans": kept_spans})
     return kept_lines
+
+
+CHART_DETECT_LONG_SIDE = 1024  # page image for chart detection: long side in px
+CHART_CROP_ZOOM = 2  # zoom of the image handed to chart conversion
+CHART_MIN_SIDE_PX = 16  # smaller images are not converted
+CHART_MIN_BOX_PT = 4  # smaller picture boxes take no part
+CHART_MIN_GROWTH = 1.1  # grow the image only if it gets more than 1.1 times larger
+
+
+def _chart_crops(page_rect, boxes, detections):
+    """boxes: page.layout_information. detections: [(Rect, score)] in points.
+    Returns {box index: (Rect to convert, score)}. No box is added, moved or reclassified."""
+    pictures = {}
+    for i, b in enumerate(boxes):
+        pic = pymupdf.Rect(b[:4]) & page_rect
+        if b[4] == "picture" and min(pic.width, pic.height) >= CHART_MIN_BOX_PT:
+            pictures[i] = pic
+    detections = [(det & page_rect, score) for det, score in detections]
+    detections = [(det, score) for det, score in detections if abs(det) > 0]
+
+    def holds(det, pic):  # at least half of the detection lies in the box
+        return utils.almost_in_bbox(det, pic, portion=0.5)
+
+    def touches(det, pic):  # overlap is at least half of the smaller one
+        return holds(det, pic) or utils.almost_in_bbox(pic, det, portion=0.5)
+
+    held = [any(holds(det, pic) for pic in pictures.values()) for det, _ in detections]
+    crops, split = {}, {}
+    for i, pic in pictures.items():
+        mine = [n for n, (det, _) in enumerate(detections) if touches(det, pic)]
+        if not mine:
+            continue  # not a chart
+        inner = [detections[n][0] for n in mine if holds(detections[n][0], pic)]
+        if inner:  # the box holds a chart: convert it whole,
+            grown = utils.join_rects([pic] + inner)  # grown to the charts it holds
+            crop = grown if abs(grown) > CHART_MIN_GROWTH * abs(pic) else pic
+            crops[i] = (crop, max(detections[n][1] for n in mine))
+        elif not any(held[n] for n in mine):  # pieces of a chart that no box holds
+            for n in mine:
+                split.setdefault(n, []).append(i)
+        # else: a piece of a chart that another box holds; that box carries the table
+    for n, parts in split.items():  # convert the pieces once
+        crop = utils.join_rects([detections[n][0]] + [pictures[i] for i in parts])
+        first = next((i for i in sorted(parts) if i not in crops), None)
+        if first is not None:  # table goes to the first free piece
+            crops[first] = (crop, detections[n][1])
+    return crops
+
+
+def _chart_warning(what, pno, exc):
+    print(
+        f"Warning: chart {what} failed on page {pno}: {type(exc).__name__}: {exc}",
+        file=INFO_MESSAGES,
+    )
+
+
+def _page_before_ocr(page):
+    """Return a display list of the page for the chart images, None if that
+    fails. OCR writes visible text into the page, so charts are rendered
+    from what the page looked like before."""
+    try:
+        return page.get_displaylist()
+    except Exception as exc:
+        _chart_warning("image", page.number, exc)
+        return None
+
+
+def _page_chart_detections(source, page_rect, chart_engine):
+    """Detect charts on the whole page; return [(Rect, score)] in points.
+    'source' is the page or a display list of it."""
+    zoom = CHART_DETECT_LONG_SIDE / max(page_rect.width, page_rect.height)
+    pix = source.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), alpha=False)
+    return [
+        (
+            pymupdf.Rect(
+                (pix.x + x0) / zoom,
+                (pix.y + y0) / zoom,
+                (pix.x + x1) / zoom,
+                (pix.y + y1) / zoom,
+            ),
+            float(score),
+        )
+        for x0, y0, x1, y1, score in chart_engine.detect(pix)
+    ]
+
+
+def _chart_table(source, crop, score, chart_engine, pno):
+    """Convert the chart in 'crop'. Returns (chart dict or None, go_on).
+
+    A failure is reported and gives no chart. A table without a data row
+    gives no chart either. go_on is False after a RuntimeError or
+    ImportError (device, model or dependency missing): stop converting
+    charts then.
+    """
+    try:
+        zoom = pymupdf.Matrix(CHART_CROP_ZOOM, CHART_CROP_ZOOM)
+        pix = source.get_pixmap(matrix=zoom, clip=crop, alpha=False)
+        if min(pix.width, pix.height) < CHART_MIN_SIDE_PX:
+            return None, True
+        rows, markdown = chart_engine.convert(pix)
+        rows = [list(row) for row in rows or []]
+    except Exception as exc:
+        _chart_warning("conversion", pno, exc)
+        return None, not isinstance(exc, (RuntimeError, ImportError))
+    if len(rows) < 2 or not markdown:  # the header row alone is no table
+        return None, True
+    return {
+        "bbox": list(crop),
+        "score": score,
+        "row_count": len(rows),
+        "col_count": max(len(row) for row in rows),
+        "extract": rows,
+        "markdown": markdown,
+    }, True
+
+
+def _chart_cell_words(rows):
+    """Case-folded word tuples of the non-empty table cells."""
+    cells = {tuple(str(cell or "").casefold().split()) for row in rows for cell in row}
+    cells.discard(())
+    return cells
+
+
+def _span_repeats_cells(text, cells):
+    """True if every word of the span text lies in a run of consecutive
+    words that equals one whole table cell (case and white space ignored)."""
+    words = text.casefold().split()
+    if not words:
+        return False
+    covered = [False] * len(words)
+    for cell in cells:
+        n = len(cell)
+        for i in range(len(words) - n + 1):
+            if tuple(words[i : i + n]) == cell:
+                covered[i : i + n] = [True] * n
+    return all(covered)
+
+
+def _picture_lines_for_md(page, box):
+    """Return the picture box's textlines without spans that repeat a chart
+    table of the same page: spans in the region that was handed to the chart
+    model whose text repeats cells of that chart. box.textlines is not modified."""
+    lines = box.textlines
+    for b in page.boxes:
+        chart = getattr(b, "chart", None)
+        if chart and lines:
+            cells = _chart_cell_words(chart["extract"])
+            lines = _drop_spans_in_regions(
+                lines,
+                [chart["bbox"]],
+                lambda span: _span_repeats_cells(span["text"], cells),
+            )
+    return lines
 
 
 @dataclass
@@ -1142,13 +1297,25 @@ class ParsedDocument:
                         md_string += f"\n\n"
 
                     # output text in image if requested
-                    if box.textlines:
+                    textlines = (
+                        _picture_lines_for_md(page, box)
+                        if btype == "picture"
+                        else box.textlines
+                    )
+                    if textlines:
                         if btype in ("picture", "formula"):
                             md_string += picture_text_to_md(
-                                box.textlines,
+                                textlines,
                                 ignore_code=ignore_code or page.full_ocred,
                                 clip=clip,
                             )
+                    chart = getattr(box, "chart", None)
+                    if chart:
+                        md_string += (
+                            "<!-- Start of chart table -->\n\n"
+                            + chart["markdown"]
+                            + "\n\n<!-- End of chart table -->\n\n"
+                        )
                     string_lengths.append(len(md_string))
                     continue
                 if btype == "table":
@@ -1461,6 +1628,8 @@ def parse_document(
     render_html_tables=None,
     edge_threshold=None,
     invisible_text=None,
+    use_chart=False,
+    chart_engine=None,
 ) -> ParsedDocument:
     layout_kwargs = {"return_raw": True}
     if edge_threshold is not None:
@@ -1570,6 +1739,20 @@ def parse_document(
             )
         document.use_ocr = OCRMode.NEVER
 
+    if not use_chart:
+        chart_engine = None
+    elif chart_engine is None:
+        from pymupdf4llm.chart import pymupdf_chart_api
+
+        if not pymupdf_chart_api.available():
+            raise ValueError("use_chart is True but package pymupdf_chart is not installed.")
+        chart_engine = pymupdf_chart_api
+    if chart_engine is not None and not (
+        callable(getattr(chart_engine, "detect", None))
+        and callable(getattr(chart_engine, "convert", None))
+    ):
+        raise ValueError("chart_engine must have methods 'detect' and 'convert'.")
+
     if pages is None:
         page_filter = range(mydoc.page_count)
     elif isinstance(pages, int):
@@ -1601,6 +1784,10 @@ def parse_document(
         OCR_SPANS = 0
         ONLY_TEXT = False
         needs_ocr, OCR_SPANS, ONLY_TEXT = make_ocr_decision(page, document.use_ocr)
+
+        chart_source = page  # chart images are rendered from this
+        if chart_engine is not None and needs_ocr:
+            chart_source = _page_before_ocr(page)  # None: no charts on this page
 
         if needs_ocr:
             # execute OCR for the page replacing any previous OCR spans
@@ -1705,6 +1892,21 @@ def parse_document(
         page.layout_information = utils.find_reading_order(
             page.rect, blocks, page.layout_information
         )
+        chart_plan = {}  # box index -> (region to convert, detection score)
+        if (
+            chart_engine is not None
+            and chart_source is not None
+            and any(b[4] == "picture" for b in page.layout_information)
+        ):
+            try:
+                detections = _page_chart_detections(
+                    chart_source, page.rect, chart_engine
+                )
+                chart_plan = _chart_crops(
+                    page.rect, page.layout_information, detections
+                )
+            except Exception as exc:
+                _chart_warning("detection", page.number, exc)
         fulltext = [b for b in blocks if b["type"] == 0]
         if tables_exist and table_blocks is None:
             table_blocks = _table_text_blocks(textpage, ignore_hidden=bool(hidden_boxes))
@@ -1769,6 +1971,15 @@ def parse_document(
                             page.layout_information, clip, html_tables_by_box
                         ),
                     )
+                planned = chart_plan.get(len(pagelayout.boxes))
+                if planned and chart_engine is not None:
+                    chart, go_on = _chart_table(
+                        chart_source, *planned, chart_engine, page.number
+                    )
+                    if chart:
+                        layoutbox.chart = chart
+                    if not go_on:  # no chart conversion for the rest
+                        chart_engine = None
 
             elif layoutbox.boxclass == "table":
                 search_key = (layoutbox.x0, layoutbox.y0, layoutbox.x1, layoutbox.y1)
