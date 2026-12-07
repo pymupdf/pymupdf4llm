@@ -78,6 +78,8 @@ def _layout_to_markdown(
     render_html_tables=None,
     edge_threshold=None,
     invisible_text=None,
+    use_chart=False,
+    chart_engine=None,
     # unsupported options for pymupdf layout:
     **kwargs,
 ):
@@ -102,6 +104,8 @@ def _layout_to_markdown(
         render_html_tables=render_html_tables,
         edge_threshold=edge_threshold,
         invisible_text=invisible_text,
+        use_chart=use_chart,
+        chart_engine=chart_engine,
     )
     return parsed_doc.to_markdown(
         header=header,
@@ -132,6 +136,8 @@ def _layout_to_json(
     ocr_function=None,
     render_html_tables=None,
     edge_threshold=None,
+    use_chart=False,
+    chart_engine=None,
     # unsupported options for pymupdf layout:
     **kwargs,
 ):
@@ -151,6 +157,8 @@ def _layout_to_json(
         ocr_function=ocr_function,
         render_html_tables=render_html_tables,
         edge_threshold=edge_threshold,
+        use_chart=use_chart,
+        chart_engine=chart_engine,
     )
     return parsed_doc.to_json()
 
@@ -307,7 +315,8 @@ def LlamaMarkdownReader(*args, **kwargs):
 # Engine-internal parse flags; not part of the chunking surface. The HTML
 # table opt-in is exposed as table_output="html" like to_markdown, which
 # translates to the internal render_html_tables parse flag below.
-_CHUNK_INTERNAL_PARSE_FLAGS = {"render_html_tables"}
+# Chunks do not carry chart tables, so the chart options are refused as well.
+_CHUNK_INTERNAL_PARSE_FLAGS = {"render_html_tables", "use_chart", "chart_engine"}
 
 
 def _layout_to_chunks(
