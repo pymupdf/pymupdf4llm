@@ -1,25 +1,27 @@
-import pymupdf4llm
-import pymupdf
+from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
-import subprocess
-import sys
-import importlib.metadata
+
+import pymupdf
+import pymupdf4llm
+import pytest
+from packaging.version import Version
 
 
-def get_rapidocr_vsn():
-    try:
-        rapidocr_vsn = importlib.metadata.version("rapidocr")
-    except importlib.metadata.PackageNotFoundError:
-        rapidocr_vsn = None
-    return rapidocr_vsn
-
-
-def get_tessdata():
+@pytest.fixture
+def ocr_engines():
     try:
         tessdata = pymupdf.get_tessdata()
-    except Exception:
-        tessdata = None
-    return tessdata
+    except RuntimeError as exc:
+        pytest.skip(f"Tesseract data unavailable: {exc}")
+    if not tessdata or not (Path(tessdata) / "eng.traineddata").is_file():
+        pytest.skip("Tesseract English language data is required")
+
+    try:
+        rapidocr_version = version("rapidocr")
+    except PackageNotFoundError:
+        pytest.skip("RapidOCR is not installed")
+    if Version(rapidocr_version) < Version("3.10.0"):
+        pytest.skip(f"RapidOCR >= 3.10.0 is required (found {rapidocr_version})")
 
 
 def test_sce_150_1():
@@ -43,14 +45,8 @@ def test_sce_150_1():
     assert md == expected
 
 
-def test_sce_150_2():
+def test_sce_150_2(ocr_engines):
     """Table recognition on OCR'd page."""
-    tessdata = get_tessdata()
-    rapidocr_vsn = get_rapidocr_vsn()
-    if not tessdata or not rapidocr_vsn or not rapidocr_vsn.startswith("3.10"):
-        print("Not testing 'test_sce_150_2'")
-        return
-
     filename = Path(__file__).parent / "test_sce_150_2.pdf"
     # Original file in sce issue 150
     # https://github.com/user-attachments/files/29166863/sim_new-york-times_the-new-york-times_2007-11-04_157_contents.pdf
@@ -70,14 +66,8 @@ def test_sce_150_2():
     assert md == expected
 
 
-def test_sce_150_3():
+def test_sce_150_3(ocr_engines):
     """No new OCR if old text layer should be kept."""
-    tessdata = get_tessdata()
-    rapidocr_vsn = get_rapidocr_vsn()
-    if not tessdata or not rapidocr_vsn or not rapidocr_vsn.startswith("3.10"):
-        print("Not testing 'test_sce_150_3'")
-        return
-
     filename = Path(__file__).parent / "test_sce_150_3.pdf"
     # Original file in sce issue 150
     # https://github.com/user-attachments/files/29166852/text_ocr__inr.pdf
