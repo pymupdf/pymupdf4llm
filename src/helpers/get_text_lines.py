@@ -58,7 +58,8 @@ def get_raw_lines(
 
     Returns:
         A sorted list of items (rect, [spans]), each representing one line. The
-        spans are sorted left to right. Span dictionaries have been changed:
+        spans are sorted left to right. The returned span dictionaries are
+        copies of the source spans with these changes:
         - "bbox" has been converted to a Rect object
         - "line" (new) the line number in TextPage.extractDICT
         - "block" (new) the block number in TextPage.extractDICT
@@ -151,10 +152,11 @@ def get_raw_lines(
                 # all spans. Therefore use the line's y coordinates.
                 sbbox.y0 = line["bbox"][1]
                 sbbox.y1 = line["bbox"][3]
-                s["bbox"] = sbbox  # update with the Rect version
-                if not almost_in_bbox(s["bbox"], clip, portion=0.51):
+                if not almost_in_bbox(sbbox, clip, portion=0.51):
                     # if not mostly inside clip
                     continue
+                s = s.copy()
+                s["bbox"] = sbbox
                 s["line"] = lno
                 s["block"] = bno
                 s["dir"] = line_dir
