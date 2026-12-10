@@ -77,6 +77,7 @@ def _layout_to_markdown(
     write_images=False,
     render_html_tables=None,
     edge_threshold=None,
+    invisible_text=None,
     # unsupported options for pymupdf layout:
     **kwargs,
 ):
@@ -100,6 +101,7 @@ def _layout_to_markdown(
         ocr_function=ocr_function,
         render_html_tables=render_html_tables,
         edge_threshold=edge_threshold,
+        invisible_text=invisible_text,
     )
     return parsed_doc.to_markdown(
         header=header,
@@ -202,6 +204,18 @@ def _layout_to_text(
 
 
 def to_markdown(*args, **kwargs):
+    """Convert selected pages to Markdown.
+
+    With Layout, ``invisible_text`` accepts ``"KEEP"`` (include invisible
+    text), ``"IGNORE"`` (exclude invisible spans), or the default
+    ``"KEEP_UNLESS_VISIBLE_TEXT_EXISTS"`` (use Layout's existing heuristic).
+    The policy applies to the page after any requested OCR. To keep the
+    original text layer without rerunning OCR, also pass ``use_ocr=False``.
+    """
+    if not _use_layout and kwargs.pop("invisible_text", None) not in (
+        None, "KEEP_UNLESS_VISIBLE_TEXT_EXISTS"
+    ):
+        raise ValueError("invisible_text requires PyMuPDF Layout to be enabled")
     # `render_html_tables` is an internal flag this wrapper injects for
     # table_output="html"; it is not a public kwarg. Drop any user-supplied value
     # so it cannot silently enable/disable HTML tables via **kwargs.

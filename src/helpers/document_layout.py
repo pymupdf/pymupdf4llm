@@ -59,6 +59,46 @@ def get_layout_locked(page: pymupdf.Page, **kwargs):
         return page.get_layout(**kwargs)
 
 
+def _visible_blocks(blocks, hidden_boxes=None):
+    """Filter freshly extracted DICT or RAWDICT blocks before spans are joined."""
+    painted = mupdf.FZ_STEXT_FILLED | mupdf.FZ_STEXT_STROKED
+    result = []
+    for block in blocks:
+        if block["type"] != 0:
+            result.append(block)
+            continue
+        changed = False
+        lines = []
+        for line in block["lines"]:
+            visible = []
+            for span in line["spans"]:
+                if span["alpha"] and span["char_flags"] & painted:
+                    visible.append(span)
+                elif hidden_boxes is not None:
+                    hidden_boxes.append(span["bbox"])
+            if len(visible) != len(line["spans"]):
+                changed = True
+                if not visible:
+                    continue
+                line["spans"] = visible
+                line["bbox"] = utils.join_rects([s["bbox"] for s in visible], bbox_only=True)
+            lines.append(line)
+        if changed:
+            if not lines:
+                continue
+            block["lines"] = lines
+            block["bbox"] = utils.join_rects(
+                [line["bbox"] for line in lines], bbox_only=True
+            )
+        result.append(block)
+    return result
+
+
+def _table_text_blocks(textpage, ignore_hidden):
+    blocks = [b for b in textpage.extractRAWDICT()["blocks"] if b["type"] == 0]
+    return _visible_blocks(blocks) if ignore_hidden else blocks
+
+
 def get_table_details(tab_dict, table_blocks):
     """Create a TableDetails object.
 
@@ -1420,7 +1460,21 @@ def parse_document(
     ocr_function=None,
     render_html_tables=None,
     edge_threshold=None,
+    invisible_text=None,
 ) -> ParsedDocument:
+    layout_kwargs = {"return_raw": True}
+    if edge_threshold is not None:
+        layout_kwargs["edge_threshold"] = edge_threshold
+    if invisible_text is not None:
+        # Omitted options must still work with older Layout providers.
+        try:
+            from pymupdf.layout import InvisibleText
+        except ImportError as exc:
+            raise ImportError(
+                "invisible_text requires a Layout build with InvisibleText support"
+            ) from exc
+
+        layout_kwargs["invisible_text"] = InvisibleText(invisible_text)
     original_path = None
     if isinstance(doc, pymupdf.Document):
         mydoc = doc
@@ -1560,11 +1614,12 @@ def parse_document(
 
         textpage = page.get_textpage(flags=FLAGS, clip=pymupdf.INFINITE_RECT())
         blocks = textpage.extractDICT()["blocks"]
+        hidden_boxes = None
+        if invisible_text == "IGNORE":
+            hidden_boxes = []
+            blocks = _visible_blocks(blocks, hidden_boxes)
 
         # Execute the Layout module AFTER any OCR.
-        layout_kwargs = {"return_raw": True}
-        if edge_threshold is not None:
-            layout_kwargs["edge_threshold"] = edge_threshold
         get_layout_locked(page, **layout_kwargs)
 
         # Optionally render tables as HTML, reusing this raw GNN layout
@@ -1572,13 +1627,22 @@ def parse_document(
         # Save/restore layout_information so table_html's internal normalization
         # does not disturb the layout path below.
         page_html_tables_list = None
+        table_blocks = None
         _render_html_tables = bool(render_html_tables)
         if _render_html_tables:
             _saved_raw_layout = page.layout_information
             try:
                 from pymupdf4llm.helpers.table_html import page_html_tables
 
-                page_html_tables_list = list(page_html_tables(page))
+                if hidden_boxes:
+                    table_blocks = _table_text_blocks(textpage, ignore_hidden=True)
+                    page_html_tables_list = list(
+                        page_html_tables(
+                            page, hidden_boxes=hidden_boxes, visible_blocks=table_blocks
+                        )
+                    )
+                else:
+                    page_html_tables_list = list(page_html_tables(page))
             except Exception as exc:
                 # HTML table rendering failed on this page -> fall back to the
                 # layout table path, but surface the reason (flushed to
@@ -1642,12 +1706,8 @@ def parse_document(
             page.rect, blocks, page.layout_information
         )
         fulltext = [b for b in blocks if b["type"] == 0]
-        if tables_exist:
-            table_blocks = [
-                b for b in textpage.extractRAWDICT()["blocks"] if b["type"] == 0
-            ]
-        else:
-            table_blocks = None
+        if tables_exist and table_blocks is None:
+            table_blocks = _table_text_blocks(textpage, ignore_hidden=bool(hidden_boxes))
 
         words = []  # not yet activated
         links = [l for l in page.get_links() if l["kind"] == pymupdf.LINK_URI]
