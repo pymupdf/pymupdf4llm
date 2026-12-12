@@ -136,6 +136,7 @@ def _layout_to_json(
     ocr_function=None,
     render_html_tables=None,
     edge_threshold=None,
+    invisible_text=None,
     use_chart=False,
     chart_engine=None,
     # unsupported options for pymupdf layout:
@@ -157,6 +158,7 @@ def _layout_to_json(
         ocr_function=ocr_function,
         render_html_tables=render_html_tables,
         edge_threshold=edge_threshold,
+        invisible_text=invisible_text,
         use_chart=use_chart,
         chart_engine=chart_engine,
     )
@@ -180,6 +182,7 @@ def _layout_to_text(
     table_format="grid",
     table_max_width=100,
     table_min_col_width=10,
+    invisible_text=None,
     page_chunks=False,
     edge_threshold=None,
     # unsupported options for pymupdf layout:
@@ -198,6 +201,7 @@ def _layout_to_text(
         ocr_language=ocr_language,
         ocr_function=ocr_function,
         edge_threshold=edge_threshold,
+        invisible_text=invisible_text,
     )
     return parsed_doc.to_text(
         header=header,
@@ -207,6 +211,7 @@ def _layout_to_text(
         table_format=table_format,
         table_max_width=table_max_width,
         table_min_col_width=table_min_col_width,
+        invisible_text=invisible_text,
         page_chunks=page_chunks,
     )
 
