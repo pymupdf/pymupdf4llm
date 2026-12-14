@@ -183,9 +183,10 @@ def _layout_to_text(
     table_format="grid",
     table_max_width=100,
     table_min_col_width=10,
-    invisible_text=None,
     page_chunks=False,
     edge_threshold=None,
+    *,
+    invisible_text=None,
     # unsupported options for pymupdf layout:
     **kwargs,
 ):
