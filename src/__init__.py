@@ -136,9 +136,10 @@ def _layout_to_json(
     ocr_function=None,
     render_html_tables=None,
     edge_threshold=None,
-    invisible_text=None,
     use_chart=False,
     chart_engine=None,
+    *,
+    invisible_text=None,
     # unsupported options for pymupdf layout:
     **kwargs,
 ):
