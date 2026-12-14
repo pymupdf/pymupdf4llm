@@ -78,6 +78,9 @@ def _layout_to_markdown(
     write_images=False,
     render_html_tables=None,
     edge_threshold=None,
+    invisible_text=None,
+    use_chart=False,
+    chart_engine=None,
     # unsupported options for pymupdf layout:
     **kwargs,
 ):
@@ -102,6 +105,9 @@ def _layout_to_markdown(
         ocr_function=ocr_function,
         render_html_tables=render_html_tables,
         edge_threshold=edge_threshold,
+        invisible_text=invisible_text,
+        use_chart=use_chart,
+        chart_engine=chart_engine,
     )
     return parsed_doc.to_markdown(
         header=header,
@@ -132,6 +138,10 @@ def _layout_to_json(
     ocr_function=None,
     render_html_tables=None,
     edge_threshold=None,
+    use_chart=False,
+    chart_engine=None,
+    *,
+    invisible_text=None,
     # unsupported options for pymupdf layout:
     **kwargs,
 ):
@@ -151,6 +161,9 @@ def _layout_to_json(
         ocr_function=ocr_function,
         render_html_tables=render_html_tables,
         edge_threshold=edge_threshold,
+        invisible_text=invisible_text,
+        use_chart=use_chart,
+        chart_engine=chart_engine,
     )
     return parsed_doc.to_json()
 
@@ -174,6 +187,8 @@ def _layout_to_text(
     table_min_col_width=10,
     page_chunks=False,
     edge_threshold=None,
+    *,
+    invisible_text=None,
     # unsupported options for pymupdf layout:
     **kwargs,
 ):
@@ -190,6 +205,7 @@ def _layout_to_text(
         ocr_language=ocr_language,
         ocr_function=ocr_function,
         edge_threshold=edge_threshold,
+        invisible_text=invisible_text,
     )
     return parsed_doc.to_text(
         header=header,
@@ -199,11 +215,24 @@ def _layout_to_text(
         table_format=table_format,
         table_max_width=table_max_width,
         table_min_col_width=table_min_col_width,
+        invisible_text=invisible_text,
         page_chunks=page_chunks,
     )
 
 
 def to_markdown(*args, **kwargs):
+    """Convert selected pages to Markdown.
+
+    With Layout, ``invisible_text`` accepts ``"KEEP"`` (include invisible
+    text), ``"IGNORE"`` (exclude invisible spans), or the default
+    ``"KEEP_UNLESS_VISIBLE_TEXT_EXISTS"`` (use Layout's existing heuristic).
+    The policy applies to the page after any requested OCR. To keep the
+    original text layer without rerunning OCR, also pass ``use_ocr=False``.
+    """
+    if not _use_layout and kwargs.pop("invisible_text", None) not in (
+        None, "KEEP_UNLESS_VISIBLE_TEXT_EXISTS"
+    ):
+        raise ValueError("invisible_text requires PyMuPDF Layout to be enabled")
     # `render_html_tables` is an internal flag this wrapper injects for
     # table_output="html"; it is not a public kwarg. Drop any user-supplied value
     # so it cannot silently enable/disable HTML tables via **kwargs.
@@ -295,7 +324,8 @@ def LlamaMarkdownReader(*args, **kwargs):
 # Engine-internal parse flags; not part of the chunking surface. The HTML
 # table opt-in is exposed as table_output="html" like to_markdown, which
 # translates to the internal render_html_tables parse flag below.
-_CHUNK_INTERNAL_PARSE_FLAGS = {"render_html_tables"}
+# Chunks do not carry chart tables, so the chart options are refused as well.
+_CHUNK_INTERNAL_PARSE_FLAGS = {"render_html_tables", "use_chart", "chart_engine"}
 
 
 def _layout_to_chunks(

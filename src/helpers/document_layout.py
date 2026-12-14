@@ -59,6 +59,46 @@ def get_layout_locked(page: pymupdf.Page, **kwargs):
         return page.get_layout(**kwargs)
 
 
+def _visible_blocks(blocks, hidden_boxes=None):
+    """Filter freshly extracted DICT or RAWDICT blocks before spans are joined."""
+    painted = mupdf.FZ_STEXT_FILLED | mupdf.FZ_STEXT_STROKED
+    result = []
+    for block in blocks:
+        if block["type"] != 0:
+            result.append(block)
+            continue
+        changed = False
+        lines = []
+        for line in block["lines"]:
+            visible = []
+            for span in line["spans"]:
+                if span["alpha"] and span["char_flags"] & painted:
+                    visible.append(span)
+                elif hidden_boxes is not None:
+                    hidden_boxes.append(span["bbox"])
+            if len(visible) != len(line["spans"]):
+                changed = True
+                if not visible:
+                    continue
+                line["spans"] = visible
+                line["bbox"] = utils.join_rects([s["bbox"] for s in visible], bbox_only=True)
+            lines.append(line)
+        if changed:
+            if not lines:
+                continue
+            block["lines"] = lines
+            block["bbox"] = utils.join_rects(
+                [line["bbox"] for line in lines], bbox_only=True
+            )
+        result.append(block)
+    return result
+
+
+def _table_text_blocks(textpage, ignore_hidden):
+    blocks = [b for b in textpage.extractRAWDICT()["blocks"] if b["type"] == 0]
+    return _visible_blocks(blocks) if ignore_hidden else blocks
+
+
 def get_table_details(tab_dict, table_blocks):
     """Create a TableDetails object.
 
@@ -366,20 +406,36 @@ def footnote_to_text(textlines) -> str:
     return output.rstrip() + "\n\n"
 
 
+def _code_block_lines(textlines):
+    """Reconstruct spaces between monospaced spans from their positions."""
+    spans = [s for line in textlines for s in line["spans"] if s["text"]]
+    if not spans:
+        return ["" for line in textlines]
+
+    left = min(s["bbox"][0] for s in spans)
+    total_chars = sum(len(s["text"]) for s in spans)
+    char_width = sum(s["bbox"][2] - s["bbox"][0] for s in spans) / total_chars
+
+    lines = []
+    for line in textlines:
+        line_text = ""
+        previous_x = left
+        for span in line["spans"]:
+            if char_width > 0:
+                spaces = max(0, round((span["bbox"][0] - previous_x) / char_width))
+                line_text += " " * spaces
+            line_text += span["text"]
+            previous_x = span["bbox"][2]
+        lines.append(line_text.rstrip())
+    return lines
+
+
 def code_block_to_text(textlines):
     """Output a code block in plain text format.
 
     Basic difference is that lines are separated by line breaks.
     """
-    output = ""
-    for line in textlines:
-        line_text = ""
-        for s in line["spans"]:
-            span_text = s["text"]
-            line_text += span_text
-        output += line_text.rstrip() + "\n"
-    output += "\n\n"
-    return output
+    return "".join(line + "\n" for line in _code_block_lines(textlines)) + "\n\n"
 
 
 def text_to_text(textlines, ignore_code: bool = False):
@@ -455,7 +511,39 @@ def fallback_text_to_text(textlines, ignore_code: bool = False, clip=None):
     return output + "\n"
 
 
-def get_styled_text(spans):
+def resolve_links(links, span):
+    """Accept a span and return a markdown link string.
+
+    Args:
+        links: a list as returned by page.get_links()
+        span: a span dictionary as returned by page.get_text("dict")
+
+    Returns:
+        None or a string representing the link in MD format.
+    """
+    if not links:
+        return None
+
+    bbox = pymupdf.Rect(span["bbox"])  # span bbox
+    for link in links:
+        hot = pymupdf.Rect(link["from"])  # the hot area of the link
+        middle = (hot.tl + hot.br) / 2  # middle point of hot area
+        if not middle in bbox:
+            continue  # does not touch the bbox
+        text = span["text"].strip()
+        uri = link["uri"]
+        if text == uri and uri.lower().startswith(("http://", "https://")):
+            return None
+        # Escape characters that would mess up the generated markdown.
+        # See: https://bugs.ghostscript.com/show_bug.cgi?id=709173.
+        for c in "()\n":
+            uri = uri.replace(c, f"%{ord(c):02x}")
+        text = f"[{text}]({uri})"
+        return text
+    return None
+
+
+def get_styled_text(spans, links=None):
     """Output text with markdown style codes based on font properties.
     Parameter is a list of span dictionaries. The spans may come from
     one or more original "textlines" items.
@@ -518,12 +606,8 @@ def get_styled_text(spans):
 
         span_text = s["text"].strip()  # remove leading/trailing spaces
         # convert intersecting link to markdown syntax
-        # ltext = resolve_links(parms.links, s)
-        # ltext = ""  # TODO: implement link resolution
-        # if ltext:
-        #     text = f"{hdr_string}{prefix}{ltext}{suffix} "
-        # else:
-        #     text = f"{prefix}{span_text}{suffix} "
+        ltext = resolve_links(links, s)
+        span_text = ltext or span_text
         text = f"{prefix}{span_text}{suffix} "
         # Extend output string taking care of styles staying the same.
         if output.endswith(f"{suffix} "):
@@ -531,6 +615,7 @@ def get_styled_text(spans):
             # resolve hyphenation if old_block and old_line are not the same
             if (
                 1
+                and not ltext
                 and (old_block, old_line) != (s["block"], s["line"])
                 and output.endswith("-")
                 and len(output.split()[-1]) > 2
@@ -540,17 +625,25 @@ def get_styled_text(spans):
             elif superscript:
                 text = span_text + suffix + " "
             else:
-                text = " " + span_text + suffix + " "
+                # For linked text with same style as previous, don't re-wrap the style
+                if ltext and suffix:
+                    # Remove the prefix/suffix that would be re-added, but keep the space
+                    text = " " + span_text + " "
+                else:
+                    text = " " + span_text + suffix + " "
 
         old_line = s["line"]
         old_block = s["block"]
         if superscript:
             output = output.rstrip(" ")
         output += text
+    # Re-add suffix at the end if we're in a styled block
+    if suffix and not output.endswith(f"{suffix} "):
+        output = output.rstrip() + suffix + " "
     return output, suffix
 
 
-def list_item_to_md(textlines, level):
+def list_item_to_md(textlines, level, links=None):
     """
     Convert "list-item" bboxes to markdown.
     The first line is prefixed with "- ". Subsequent lines are appended
@@ -593,7 +686,7 @@ def list_item_to_md(textlines, level):
     for line in textlines[1:]:
         this_x0 = line["bbox"][0]
         if this_x0 < x0 - 2:
-            line_output, suffix = get_styled_text(spans)
+            line_output, suffix = get_styled_text(spans, links=links)
             output += line_output + f"\n\n{indent}{starter}"
             spans = line["spans"]
             if not omit_if_pua_char(spans[0]["text"].strip()):
@@ -601,13 +694,13 @@ def list_item_to_md(textlines, level):
         else:
             spans.extend(line["spans"])
         x0 = this_x0  # store this left coordinate
-    line_output, suffix = get_styled_text(spans)
+    line_output, suffix = get_styled_text(spans, links=links)
     output += line_output
 
     return output + "\n\n"
 
 
-def footnote_to_md(textlines):
+def footnote_to_md(textlines, links=None):
     """
     Convert "footnote" bboxes to markdown.
     The first line is prefixed with "> ". Subsequent lines are appended
@@ -624,18 +717,18 @@ def footnote_to_md(textlines):
     output = "> "
     for line in textlines[1:]:
         if is_superscripted(line):
-            line_output, suffix = get_styled_text(spans)
+            line_output, suffix = get_styled_text(spans, links=links)
             output += line_output + "\n\n> "
             spans = line["spans"]
         else:
             spans.extend(line["spans"])
-    line_output, suffix = get_styled_text(spans)
+    line_output, suffix = get_styled_text(spans, links=links)
     output += line_output
 
     return output + "\n\n"
 
 
-def section_hdr_to_md(header_level, textlines):
+def section_hdr_to_md(header_level, textlines, links=None):
     """
     Convert "section-header" bboxes to markdown.
     """
@@ -644,11 +737,11 @@ def section_hdr_to_md(header_level, textlines):
         for s in l["spans"]:
             assert isinstance(s, dict)
             spans.append(s)
-    output, suffix = get_styled_text(spans)
+    output, suffix = get_styled_text(spans, links=links)
     return f"{'#' * header_level} {output}\n\n"
 
 
-def title_to_md(header_level, textlines):
+def title_to_md(header_level, textlines, links=None):
     """
     Convert "title" bboxes to markdown.
     The line text itself is handled like normal text.
@@ -659,24 +752,17 @@ def title_to_md(header_level, textlines):
         for s in l["spans"]:
             assert isinstance(s, dict)
             spans.append(s)
-    output, suffix = get_styled_text(spans)
+    output, suffix = get_styled_text(spans, links=links)
     return f"{'#' * header_level} {output}\n\n"
 
 
 def code_block_to_md(textlines):
     """Output a code block in markdown format."""
-    output = "```\n"
-    for line in textlines:
-        line_text = ""
-        for s in line["spans"]:
-            span_text = s["text"]
-            line_text += span_text
-        output += line_text.rstrip() + "\n"
-    output += "```\n\n"
-    return output
+    lines = "".join(line + "\n" for line in _code_block_lines(textlines))
+    return f"```\n{lines}```\n\n"
 
 
-def text_to_md(textlines, ignore_code: bool = False):
+def text_to_md(textlines, ignore_code: bool = False, links=None):
     """
     Convert "text" bboxes to markdown, as well as other boxclasses
     not specifically handled elsewhere.
@@ -687,7 +773,7 @@ def text_to_md(textlines, ignore_code: bool = False):
         return ""
     if is_superscripted(textlines[0]):
         # exec advanced superscript detector
-        return footnote_to_md(textlines)
+        return footnote_to_md(textlines, links=links)
     if not ignore_code and is_monospaced(textlines):
         return code_block_to_md(textlines)
 
@@ -696,7 +782,7 @@ def text_to_md(textlines, ignore_code: bool = False):
         for s in l["spans"]:
             assert isinstance(s, dict)
             spans.append(s)
-    output, suffix = get_styled_text(spans)
+    output, suffix = get_styled_text(spans, links=links)
     return output + "\n\n"
 
 
@@ -926,10 +1012,11 @@ def _nested_table_regions(layout_information, container_clip, html_tables_by_box
     return regions
 
 
-def _drop_spans_in_regions(lines, regions):
+def _drop_spans_in_regions(lines, regions, test=None):
     """Remove spans whose bbox centre falls inside an excluded region; drop
     a line only once it has no spans left. Per-span (not per-line) so
-    unrelated text get_raw_lines joined onto a table's line survives."""
+    unrelated text get_raw_lines joined onto a table's line survives.
+    If 'test' is given, only spans with a true test(span) are removed."""
     if not regions:
         return lines
     kept_lines = []
@@ -938,11 +1025,165 @@ def _drop_spans_in_regions(lines, regions):
         for span in line["spans"]:
             sx0, sy0, sx1, sy1 = span["bbox"]
             cx, cy = (sx0 + sx1) / 2.0, (sy0 + sy1) / 2.0
-            if not any(r[0] <= cx <= r[2] and r[1] <= cy <= r[3] for r in regions):
+            inside = any(r[0] <= cx <= r[2] and r[1] <= cy <= r[3] for r in regions)
+            if not inside or (test is not None and not test(span)):
                 kept_spans.append(span)
         if kept_spans:
             kept_lines.append({"bbox": line["bbox"], "spans": kept_spans})
     return kept_lines
+
+
+CHART_DETECT_LONG_SIDE = 1024  # page image for chart detection: long side in px
+CHART_CROP_ZOOM = 2  # zoom of the image handed to chart conversion
+CHART_MIN_SIDE_PX = 16  # smaller images are not converted
+CHART_MIN_BOX_PT = 4  # smaller picture boxes take no part
+CHART_MIN_GROWTH = 1.1  # grow the image only if it gets more than 1.1 times larger
+
+
+def _chart_crops(page_rect, boxes, detections):
+    """boxes: page.layout_information. detections: [(Rect, score)] in points.
+    Returns {box index: (Rect to convert, score)}. No box is added, moved or reclassified."""
+    pictures = {}
+    for i, b in enumerate(boxes):
+        pic = pymupdf.Rect(b[:4]) & page_rect
+        if b[4] == "picture" and min(pic.width, pic.height) >= CHART_MIN_BOX_PT:
+            pictures[i] = pic
+    detections = [(det & page_rect, score) for det, score in detections]
+    detections = [(det, score) for det, score in detections if abs(det) > 0]
+
+    def holds(det, pic):  # at least half of the detection lies in the box
+        return utils.almost_in_bbox(det, pic, portion=0.5)
+
+    def touches(det, pic):  # overlap is at least half of the smaller one
+        return holds(det, pic) or utils.almost_in_bbox(pic, det, portion=0.5)
+
+    held = [any(holds(det, pic) for pic in pictures.values()) for det, _ in detections]
+    crops, split = {}, {}
+    for i, pic in pictures.items():
+        mine = [n for n, (det, _) in enumerate(detections) if touches(det, pic)]
+        if not mine:
+            continue  # not a chart
+        inner = [detections[n][0] for n in mine if holds(detections[n][0], pic)]
+        if inner:  # the box holds a chart: convert it whole,
+            grown = utils.join_rects([pic] + inner)  # grown to the charts it holds
+            crop = grown if abs(grown) > CHART_MIN_GROWTH * abs(pic) else pic
+            crops[i] = (crop, max(detections[n][1] for n in mine))
+        elif not any(held[n] for n in mine):  # pieces of a chart that no box holds
+            for n in mine:
+                split.setdefault(n, []).append(i)
+        # else: a piece of a chart that another box holds; that box carries the table
+    for n, parts in split.items():  # convert the pieces once
+        crop = utils.join_rects([detections[n][0]] + [pictures[i] for i in parts])
+        first = next((i for i in sorted(parts) if i not in crops), None)
+        if first is not None:  # table goes to the first free piece
+            crops[first] = (crop, detections[n][1])
+    return crops
+
+
+def _chart_warning(what, pno, exc):
+    print(
+        f"Warning: chart {what} failed on page {pno}: {type(exc).__name__}: {exc}",
+        file=INFO_MESSAGES,
+    )
+
+
+def _page_before_ocr(page):
+    """Return a display list of the page for the chart images, None if that
+    fails. OCR writes visible text into the page, so charts are rendered
+    from what the page looked like before."""
+    try:
+        return page.get_displaylist()
+    except Exception as exc:
+        _chart_warning("image", page.number, exc)
+        return None
+
+
+def _page_chart_detections(source, page_rect, chart_engine):
+    """Detect charts on the whole page; return [(Rect, score)] in points.
+    'source' is the page or a display list of it."""
+    zoom = CHART_DETECT_LONG_SIDE / max(page_rect.width, page_rect.height)
+    pix = source.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), alpha=False)
+    return [
+        (
+            pymupdf.Rect(
+                (pix.x + x0) / zoom,
+                (pix.y + y0) / zoom,
+                (pix.x + x1) / zoom,
+                (pix.y + y1) / zoom,
+            ),
+            float(score),
+        )
+        for x0, y0, x1, y1, score in chart_engine.detect(pix)
+    ]
+
+
+def _chart_table(source, crop, score, chart_engine, pno):
+    """Convert the chart in 'crop'. Returns (chart dict or None, go_on).
+
+    A failure is reported and gives no chart. A table without a data row
+    gives no chart either. go_on is False after a RuntimeError or
+    ImportError (device, model or dependency missing): stop converting
+    charts then.
+    """
+    try:
+        zoom = pymupdf.Matrix(CHART_CROP_ZOOM, CHART_CROP_ZOOM)
+        pix = source.get_pixmap(matrix=zoom, clip=crop, alpha=False)
+        if min(pix.width, pix.height) < CHART_MIN_SIDE_PX:
+            return None, True
+        rows, markdown = chart_engine.convert(pix)
+        rows = [list(row) for row in rows or []]
+    except Exception as exc:
+        _chart_warning("conversion", pno, exc)
+        return None, not isinstance(exc, (RuntimeError, ImportError))
+    if len(rows) < 2 or not markdown:  # the header row alone is no table
+        return None, True
+    return {
+        "bbox": list(crop),
+        "score": score,
+        "row_count": len(rows),
+        "col_count": max(len(row) for row in rows),
+        "extract": rows,
+        "markdown": markdown,
+    }, True
+
+
+def _chart_cell_words(rows):
+    """Case-folded word tuples of the non-empty table cells."""
+    cells = {tuple(str(cell or "").casefold().split()) for row in rows for cell in row}
+    cells.discard(())
+    return cells
+
+
+def _span_repeats_cells(text, cells):
+    """True if every word of the span text lies in a run of consecutive
+    words that equals one whole table cell (case and white space ignored)."""
+    words = text.casefold().split()
+    if not words:
+        return False
+    covered = [False] * len(words)
+    for cell in cells:
+        n = len(cell)
+        for i in range(len(words) - n + 1):
+            if tuple(words[i : i + n]) == cell:
+                covered[i : i + n] = [True] * n
+    return all(covered)
+
+
+def _picture_lines_for_md(page, box):
+    """Return the picture box's textlines without spans that repeat a chart
+    table of the same page: spans in the region that was handed to the chart
+    model whose text repeats cells of that chart. box.textlines is not modified."""
+    lines = box.textlines
+    for b in page.boxes:
+        chart = getattr(b, "chart", None)
+        if chart and lines:
+            cells = _chart_cell_words(chart["extract"])
+            lines = _drop_spans_in_regions(
+                lines,
+                [chart["bbox"]],
+                lambda span: _span_repeats_cells(span["text"], cells),
+            )
+    return lines
 
 
 @dataclass
@@ -1056,13 +1297,25 @@ class ParsedDocument:
                         md_string += f"\n\n"
 
                     # output text in image if requested
-                    if box.textlines:
+                    textlines = (
+                        _picture_lines_for_md(page, box)
+                        if btype == "picture"
+                        else box.textlines
+                    )
+                    if textlines:
                         if btype in ("picture", "formula"):
                             md_string += picture_text_to_md(
-                                box.textlines,
+                                textlines,
                                 ignore_code=ignore_code or page.full_ocred,
                                 clip=clip,
                             )
+                    chart = getattr(box, "chart", None)
+                    if chart:
+                        md_string += (
+                            "<!-- Start of chart table -->\n\n"
+                            + chart["markdown"]
+                            + "\n\n<!-- End of chart table -->\n\n"
+                        )
                     string_lengths.append(len(md_string))
                     continue
                 if btype == "table":
@@ -1078,24 +1331,35 @@ class ParsedDocument:
                     string_lengths.append(len(md_string))
                     continue
                 if not hasattr(box, "textlines"):
-                    print(f"Warning: box {btype} has no textlines")
+                    print(
+                        f"box {btype} has no textlines",
+                        file=INFO_MESSAGES,
+                    )
                     string_lengths.append(len(md_string))
                     continue
                 if btype == "title":
-                    md_string += title_to_md(box.header_level, box.textlines)
+                    md_string += title_to_md(
+                        box.header_level, box.textlines, links=page.links
+                    )
                     string_lengths.append(len(md_string))
                 elif btype == "section-header":
-                    md_string += section_hdr_to_md(box.header_level, box.textlines)
+                    md_string += section_hdr_to_md(
+                        box.header_level, box.textlines, links=page.links
+                    )
                     string_lengths.append(len(md_string))
                 elif btype == "list-item":
-                    md_string += list_item_to_md(box.textlines, list_item_levels[i])
+                    md_string += list_item_to_md(
+                        box.textlines, list_item_levels[i], links=page.links
+                    )
                     string_lengths.append(len(md_string))
                 elif btype == "footnote":
-                    md_string += footnote_to_md(box.textlines)
+                    md_string += footnote_to_md(box.textlines, links=page.links)
                     string_lengths.append(len(md_string))
                 else:  # treat as normal MD text
                     md_string += text_to_md(
-                        box.textlines, ignore_code=ignore_code or page.full_ocred
+                        box.textlines,
+                        ignore_code=ignore_code or page.full_ocred,
+                        links=page.links,
                     )
                     string_lengths.append(len(md_string))
             if page_separators:
@@ -1149,7 +1413,10 @@ class ParsedDocument:
         Serialize ParsedDocument to plain text. Optionally omit page headers or footers.
         """
         if table_format not in tabulate.tabulate_formats:
-            print(f"Warning: invalid table format '{table_format}', using 'grid'.")
+            print(
+                f"Invalid table format '{table_format}', using 'grid'.",
+                file=INFO_MESSAGES,
+            )
             table_format = "grid"
 
         if page_chunks:
@@ -1222,6 +1489,7 @@ class ParsedDocument:
     def to_chunks(self, **kwargs):
         """Chunk the document into retrieval-friendly pieces using layout signals."""
         from pymupdf4llm.helpers.chunking import to_chunks
+
         return to_chunks(self, **kwargs)
 
 
@@ -1241,18 +1509,22 @@ def select_ocr_function():
         tessdata = None
 
     rapidocr_backend = detect_rapidocr_backend()
-    if rapidocr_backend and rapidocr_backend != "rapidocr_onnxruntime":
-        # the new RapidOCR backend is available, so use this as default
-        from pymupdf4llm.ocr import rapidocr_api
+    # We no longer treat RapidOCR differently from RapidOCR ONNX Runtime
+    # if rapidocr_backend and rapidocr_backend != "rapidocr_onnxruntime":
+    #     # the new RapidOCR backend is available, so use this as default
+    #     from pymupdf4llm.ocr import rapidocr_api
 
-        print("Using RapidOCR for OCR processing.", file=INFO_MESSAGES)
-        return rapidocr_api.exec_ocr
+    #     print("Using RapidOCR for OCR processing.", file=INFO_MESSAGES)
+    #     return rapidocr_api.exec_ocr
 
     if rapidocr_backend is not None:
         rapidocr_available = True
         paddleocr_available = True  # for now: we have no own paddleocr yet
     else:  # no RapidOCR backend detected: print a warning
-        print("Warning: RapidOCR is missing. Install for much improved OCR results.", file=INFO_MESSAGES)
+        print(
+            "Warning: RapidOCR is missing. Install for much improved OCR results.",
+            file=INFO_MESSAGES,
+        )
 
     if {tessdata, rapidocr_available, paddleocr_available} == {None, False, False}:
         return None
@@ -1313,7 +1585,7 @@ def make_ocr_decision(page, use_ocr):
     if use_ocr == OCRMode.NEVER:
         return False, 0, False
 
-    page_analysis = utils.analyze_page(page)
+    page_analysis = utils.analyze_page(page, replace_ocr=False)
 
     only_text = (
         page_analysis.get("img_area", 0) == 0
@@ -1323,9 +1595,12 @@ def make_ocr_decision(page, use_ocr):
 
     # if > 0 then all text is from previous OCR
     ocr_spans = page_analysis.get("ocr_spans", 0)
-    if ocr_spans and use_ocr in (OCRMode.FORCE_KEEP_OLD, OCRMode.SELECT_KEEP_OLD):
-        # return False if old OCR should be kept
-        return False, ocr_spans, only_text
+    if ocr_spans:
+        if use_ocr in (OCRMode.FORCE_KEEP_OLD, OCRMode.SELECT_KEEP_OLD):
+            # return False if old OCR should be kept
+            return False, ocr_spans, only_text
+        # return True if old OCR should be dropped and new OCR done
+        return True, ocr_spans, only_text
 
     if use_ocr in (OCRMode.FORCE_DROP_OLD, OCRMode.FORCE_KEEP_OLD) and not only_text:
         # return True if old OCR should be dropped and new OCR done
@@ -1346,14 +1621,30 @@ def parse_document(
     embed_images=False,
     write_images=False,
     force_text=False,
-    use_ocr=OCRMode.SELECT_KEEP_OLD,
+    use_ocr=OCRMode.SELECT_DROP_OLD,
     force_ocr=False,
     ocr_language="eng",
     ocr_function=None,
     render_html_tables=None,
     edge_threshold=None,
+    invisible_text=None,
+    use_chart=False,
+    chart_engine=None,
     progress_callback=None,
 ) -> ParsedDocument:
+    layout_kwargs = {"return_raw": True}
+    if edge_threshold is not None:
+        layout_kwargs["edge_threshold"] = edge_threshold
+    if invisible_text is not None:
+        # Omitted options must still work with older Layout providers.
+        try:
+            from pymupdf.layout import InvisibleText
+        except ImportError as exc:
+            raise ImportError(
+                "invisible_text requires a Layout build with InvisibleText support"
+            ) from exc
+
+        layout_kwargs["invisible_text"] = InvisibleText(invisible_text)
     original_path = None
     if isinstance(doc, pymupdf.Document):
         mydoc = doc
@@ -1393,14 +1684,6 @@ def parse_document(
         mypdf = pymupdf._as_pdf_document(mydoc)
         root = mupdf.pdf_dict_get(mupdf.pdf_trailer(mypdf), pymupdf.PDF_NAME("Root"))
         root.pdf_dict_del(pymupdf.PDF_NAME("StructTreeRoot"))
-    else:
-        use_ocr = OCRMode.NEVER
-        if force_ocr:
-            print(
-                "Warning: OCR disabled because document is no PDF.",
-                file=INFO_MESSAGES,
-            )
-        force_ocr = False
 
     if embed_images and write_images:
         raise ValueError("Cannot both embed and write images.")
@@ -1422,7 +1705,15 @@ def parse_document(
     document.embed_images = embed_images
     document.write_images = write_images
 
+    if force_ocr and use_ocr not in (OCRMode.SELECT_DROP_OLD, True):
+        raise ValueError(f"'{force_ocr=}' and '{use_ocr=}' are inconsistent.")
+
     if force_ocr:
+        print(
+            "'force_ocr' is deprecated and will be removed in future versions.\n"
+            "Use 'use_ocr=OCRMode.FORCE_KEEP_OLD' instead.",
+            file=INFO_MESSAGES,
+        )
         use_ocr = OCRMode.FORCE_KEEP_OLD
 
     if use_ocr:
@@ -1437,15 +1728,31 @@ def parse_document(
     else:
         document.use_ocr = OCRMode.NEVER
 
+    if not mydoc.is_pdf and use_ocr > 2:
+        print("OCR disabled because document is no PDF.", file=INFO_MESSAGES)
+        use_ocr = OCRMode.NEVER
+
     if not callable(ocr_function):
-        if document.use_ocr in (
-            OCRMode.FORCE_DROP_OLD,
-            OCRMode.FORCE_KEEP_OLD,
-        ):
-            raise ValueError("Force OCR is True but no OCR engine available.")
         if document.use_ocr != OCRMode.NEVER:
-            print("Warning: No OCR engine available, OCR disabled.")
-            document.use_ocr = OCRMode.NEVER
+            print(
+                "No OCR engine available, OCR disabled.",
+                file=INFO_MESSAGES,
+            )
+        document.use_ocr = OCRMode.NEVER
+
+    if not use_chart:
+        chart_engine = None
+    elif chart_engine is None:
+        from pymupdf4llm.chart import pymupdf_chart_api
+
+        if not pymupdf_chart_api.available():
+            raise ValueError("use_chart is True but package pymupdf_chart is not installed.")
+        chart_engine = pymupdf_chart_api
+    if chart_engine is not None and not (
+        callable(getattr(chart_engine, "detect", None))
+        and callable(getattr(chart_engine, "convert", None))
+    ):
+        raise ValueError("chart_engine must have methods 'detect' and 'convert'.")
 
     if pages is None:
         page_filter = range(mydoc.page_count)
@@ -1480,6 +1787,10 @@ def parse_document(
         ONLY_TEXT = False
         needs_ocr, OCR_SPANS, ONLY_TEXT = make_ocr_decision(page, document.use_ocr)
 
+        chart_source = page  # chart images are rendered from this
+        if chart_engine is not None and needs_ocr:
+            chart_source = _page_before_ocr(page)  # None: no charts on this page
+
         if needs_ocr:
             # execute OCR for the page replacing any previous OCR spans
             ocr_function(
@@ -1492,11 +1803,12 @@ def parse_document(
 
         textpage = page.get_textpage(flags=FLAGS, clip=pymupdf.INFINITE_RECT())
         blocks = textpage.extractDICT()["blocks"]
+        hidden_boxes = None
+        if invisible_text == "IGNORE":
+            hidden_boxes = []
+            blocks = _visible_blocks(blocks, hidden_boxes)
 
         # Execute the Layout module AFTER any OCR.
-        layout_kwargs = {"return_raw": True}
-        if edge_threshold is not None:
-            layout_kwargs["edge_threshold"] = edge_threshold
         get_layout_locked(page, **layout_kwargs)
 
         # Optionally render tables as HTML, reusing this raw GNN layout
@@ -1504,13 +1816,22 @@ def parse_document(
         # Save/restore layout_information so table_html's internal normalization
         # does not disturb the layout path below.
         page_html_tables_list = None
+        table_blocks = None
         _render_html_tables = bool(render_html_tables)
         if _render_html_tables:
             _saved_raw_layout = page.layout_information
             try:
                 from pymupdf4llm.helpers.table_html import page_html_tables
 
-                page_html_tables_list = list(page_html_tables(page))
+                if hidden_boxes:
+                    table_blocks = _table_text_blocks(textpage, ignore_hidden=True)
+                    page_html_tables_list = list(
+                        page_html_tables(
+                            page, hidden_boxes=hidden_boxes, visible_blocks=table_blocks
+                        )
+                    )
+                else:
+                    page_html_tables_list = list(page_html_tables(page))
             except Exception as exc:
                 # HTML table rendering failed on this page -> fall back to the
                 # layout table path, but surface the reason (flushed to
@@ -1573,13 +1894,24 @@ def parse_document(
         page.layout_information = utils.find_reading_order(
             page.rect, blocks, page.layout_information
         )
+        chart_plan = {}  # box index -> (region to convert, detection score)
+        if (
+            chart_engine is not None
+            and chart_source is not None
+            and any(b[4] == "picture" for b in page.layout_information)
+        ):
+            try:
+                detections = _page_chart_detections(
+                    chart_source, page.rect, chart_engine
+                )
+                chart_plan = _chart_crops(
+                    page.rect, page.layout_information, detections
+                )
+            except Exception as exc:
+                _chart_warning("detection", page.number, exc)
         fulltext = [b for b in blocks if b["type"] == 0]
-        if tables_exist:
-            table_blocks = [
-                b for b in textpage.extractRAWDICT()["blocks"] if b["type"] == 0
-            ]
-        else:
-            table_blocks = None
+        if tables_exist and table_blocks is None:
+            table_blocks = _table_text_blocks(textpage, ignore_hidden=bool(hidden_boxes))
 
         words = []  # not yet activated
         links = [l for l in page.get_links() if l["kind"] == pymupdf.LINK_URI]
@@ -1641,6 +1973,15 @@ def parse_document(
                             page.layout_information, clip, html_tables_by_box
                         ),
                     )
+                planned = chart_plan.get(len(pagelayout.boxes))
+                if planned and chart_engine is not None:
+                    chart, go_on = _chart_table(
+                        chart_source, *planned, chart_engine, page.number
+                    )
+                    if chart:
+                        layoutbox.chart = chart
+                    if not go_on:  # no chart conversion for the rest
+                        chart_engine = None
 
             elif layoutbox.boxclass == "table":
                 search_key = (layoutbox.x0, layoutbox.y0, layoutbox.x1, layoutbox.y1)
