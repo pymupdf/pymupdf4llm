@@ -39,6 +39,7 @@ import os
 import re
 import string
 from binascii import b2a_base64
+from bisect import bisect_left, bisect_right
 from collections import defaultdict
 from dataclasses import dataclass
 
@@ -264,48 +265,44 @@ def refine_boxes(boxes, enlarge=0):
 
 
 def is_significant(box, paths):
-    """Check whether the rectangle "box" contains 'signifiant' drawings.
+    """Check whether the rectangle "box" contains 'significant' drawings.
 
     This means that some path is contained in the "interior" of box.
     To this end, we build a sub-box of 90% of the original box and check
     whether this still contains drawing paths.
     """
-    if box.width > box.height:
-        d = box.width * 0.025
-    else:
-        d = box.height * 0.025
-    nbox = box + (d, d, -d, -d)  # nbox covers 90% of box interior
-    # paths contained in, but not equal to box:
-    my_paths = [p for p in paths if p["rect"] in box and p["rect"] != box]
-    widths = set(round(p["rect"].width) for p in my_paths) | {round(box.width)}
-    heights = set(round(p["rect"].height) for p in my_paths) | {round(box.height)}
-    if len(widths) == 1 or len(heights) == 1:
-        return False  # all paths are horizontal or vertical lines / rectangles
-    for p in my_paths:
-        rect = p["rect"]
-        if not (
-            bbox_is_empty(rect) or bbox_is_empty(intersect_rects(rect, nbox))
-        ):  # intersects interior: significant!
+    bx0, by0, bx1, by1 = box.x0, box.y0, box.x1, box.y1
+    bw = box.width
+    bh = box.height
+    d = bw * 0.025 if bw > bh else bh * 0.025
+    # nbox covers 90% of box interior
+    nx0, ny0, nx1, ny1 = bx0 + d, by0 + d, bx1 - d, by1 - d
+    box_w = round(bw)
+    box_h = round(bh)
+    has_diff_w = False
+    has_diff_h = False
+    has_interior = False
+    for p in paths:
+        r = p["rect"]
+        px0, py0, px1, py1 = r.x0, r.y0, r.x1, r.y1
+        if not (bx0 <= px0 <= px1 <= bx1 and by0 <= py0 <= py1 <= by1):
+            continue
+        if px0 == bx0 and py0 == by0 and px1 == bx1 and py1 == by1:
+            continue
+        if not has_diff_w and round(px1 - px0) != box_w:
+            has_diff_w = True
+        if not has_diff_h and round(py1 - py0) != box_h:
+            has_diff_h = True
+        if (
+            not has_interior
+            and px0 < px1
+            and py0 < py1
+            and max(px0, nx0) < min(px1, nx1)
+            and max(py0, ny0) < min(py1, ny1)
+        ):
+            has_interior = True
+        if has_diff_w and has_diff_h and has_interior:
             return True
-        # Remaining case: a horizontal or vertical line
-        # horizontal line:
-        if (
-            1
-            and rect.y0 == rect.y1
-            and nbox.y0 <= rect.y0 <= nbox.y1
-            and rect.x0 < nbox.x1
-            and rect.x1 > nbox.x0
-        ):
-            pass  # return True
-        # vertical line
-        if (
-            1
-            and rect.x0 == rect.x1
-            and nbox.x0 <= rect.x0 <= nbox.x1
-            and rect.y0 < nbox.y1
-            and rect.y1 > nbox.y0
-        ):
-            pass  # return True
     return False
 
 
@@ -948,13 +945,15 @@ def to_markdown(
 
         return this_md
 
-    def page_is_ocr(page):
+    def page_is_ocr(page, bboxlog=None):
         """Check if page exclusivley contains OCR text.
 
         For this to be true, all text must be written as "ignore-text".
         """
         try:
-            text_types = set([b[0] for b in page.get_bboxlog() if "text" in b[0]])
+            if bboxlog is None:
+                bboxlog = page.get_bboxlog()
+            text_types = set([b[0] for b in bboxlog if "text" in b[0]])
             if text_types == {"ignore-text"}:
                 return True
         except:
@@ -1059,8 +1058,14 @@ def to_markdown(
         parms.graphics = []
         parms.words = []
         parms.line_rects = []
+        bboxlog = None
+        if not ignore_alpha or GRAPHICS_LIMIT:
+            try:
+                bboxlog = page.get_bboxlog()
+            except Exception:
+                bboxlog = []
         parms.accept_invisible = (
-            page_is_ocr(page) or ignore_alpha
+            ignore_alpha or page_is_ocr(page, bboxlog=bboxlog)
         )  # accept invisible text
 
         # determine background color
@@ -1075,8 +1080,20 @@ def to_markdown(
         # extract annotation rectangles on page
         parms.annot_rects = [a.rect for a in page.annots()]
 
+        # catch too-many-graphics situation before building the TextPage so
+        # TEXT_COLLECT_STYLES does not scan excessive vector paths.
+        too_many_graphics = False
+        if GRAPHICS_LIMIT and bboxlog:
+            graphics_count = sum(1 for b in bboxlog if "path" in b[0])
+            if graphics_count > GRAPHICS_LIMIT:
+                IGNORE_GRAPHICS = True
+                too_many_graphics = True
+
         # make a TextPage for all later extractions
-        parms.textpage = page.get_textpage(flags=textflags, clip=parms.clip)
+        page_textflags = textflags
+        if too_many_graphics:
+            page_textflags &= ~pymupdf.TEXT_COLLECT_STYLES
+        parms.textpage = page.get_textpage(flags=page_textflags, clip=parms.clip)
 
         # extract images on page
         if not IGNORE_IMAGES:
@@ -1125,14 +1142,6 @@ def to_markdown(
         parms.images = img_info
 
         parms.img_rects = [i["bbox"] for i in parms.images]
-
-        # catch too-many-graphics situation
-        graphics_count = len([b for b in page.get_bboxlog() if "path" in b[0]])
-        if GRAPHICS_LIMIT and graphics_count > GRAPHICS_LIMIT:
-            IGNORE_GRAPHICS = True
-            too_many_graphics = True
-        else:
-            too_many_graphics = False
 
         # Locate all tables on page
         parms.written_tables = []  # stores already written tables
@@ -1185,37 +1194,75 @@ def to_markdown(
         # Ignore full page graphics.
         # Ignore fill paths having the background color.
         if not IGNORE_GRAPHICS:
-            paths = [
-                p
-                for p in page.get_drawings()
-                if p["rect"] in parms.clip
-                and p["rect"].width < parms.clip.width
-                and p["rect"].height < parms.clip.height
-                and (p["rect"].width > 3 or p["rect"].height > 3)
-                and not (p["type"] == "f" and p["fill"] == parms.bg_color)
-                and outside_all_bboxes(p["rect"], parms.tab_rects0)
-                and outside_all_bboxes(p["rect"], parms.annot_rects)
-            ]
-        else:
+            cx0, cy0, cx1, cy1 = (
+                parms.clip.x0,
+                parms.clip.y0,
+                parms.clip.x1,
+                parms.clip.y1,
+            )
+            cw = parms.clip.width
+            ch = parms.clip.height
             paths = []
-        # catch too-many-graphics situation
-        if IGNORE_GRAPHICS:
+            for p in page.get_drawings():
+                r = p["rect"]
+                rx0, ry0, rx1, ry1 = r.x0, r.y0, r.x1, r.y1
+                if (
+                    cx0 <= rx0 <= rx1 <= cx1
+                    and cy0 <= ry0 <= ry1 <= cy1
+                    and (rx1 - rx0) < cw
+                    and (ry1 - ry0) < ch
+                    and ((rx1 - rx0) > 3 or (ry1 - ry0) > 3)
+                    and not (p["type"] == "f" and p["fill"] == parms.bg_color)
+                    and outside_all_bboxes(r, parms.tab_rects0)
+                    and outside_all_bboxes(r, parms.annot_rects)
+                ):
+                    paths.append(p)
+        else:
             paths = []
 
         # We also ignore vector graphics that only represent
         # "text emphasizing sugar".
         vg_clusters0 = []  # worthwhile vector graphics go here
 
-        # walk through all vector graphics outside any table
-        clusters = page.cluster_drawings(drawings=paths)
-        for bbox in clusters:
-            if is_significant(bbox, paths):
-                vg_clusters0.append(bbox)
+        if paths:
+            # walk through all vector graphics outside any table
+            clusters = page.cluster_drawings(drawings=paths)
+            if clusters:
+                # Index paths by y0 and x0 so each cluster only inspects local
+                # candidate paths instead of scanning all paths O(|C| * |P|).
+                indexed_y = sorted(range(len(paths)), key=lambda i: paths[i]["rect"].y0)
+                y0_keys = [paths[i]["rect"].y0 for i in indexed_y]
+                paths_y = [paths[i] for i in indexed_y]
 
-        # remove paths that are not in some relevant graphic
-        parms.actual_paths = [
-            p for p in paths if bbox_in_any_bbox(p["rect"], vg_clusters0)
-        ]
+                indexed_x = sorted(range(len(paths)), key=lambda i: paths[i]["rect"].x0)
+                x0_keys = [paths[i]["rect"].x0 for i in indexed_x]
+                paths_x = [paths[i] for i in indexed_x]
+
+                keep = bytearray(len(paths))
+                for bbox in clusters:
+                    yi0 = bisect_left(y0_keys, bbox.y0)
+                    yi1 = bisect_right(y0_keys, bbox.y1)
+                    xi0 = bisect_left(x0_keys, bbox.x0)
+                    xi1 = bisect_right(x0_keys, bbox.x1)
+                    if (yi1 - yi0) <= (xi1 - xi0):
+                        cand_paths = paths_y[yi0:yi1]
+                        cand_indices = indexed_y[yi0:yi1]
+                    else:
+                        cand_paths = paths_x[xi0:xi1]
+                        cand_indices = indexed_x[xi0:xi1]
+                    if is_significant(bbox, cand_paths):
+                        vg_clusters0.append(bbox)
+                        bx0, by0, bx1, by1 = bbox.x0, bbox.y0, bbox.x1, bbox.y1
+                        for idx, p in zip(cand_indices, cand_paths):
+                            if not keep[idx]:
+                                r = p["rect"]
+                                if bx0 <= r.x0 and by0 <= r.y0 and bx1 >= r.x1 and by1 >= r.y1:
+                                    keep[idx] = 1
+                parms.actual_paths = [p for i, p in enumerate(paths) if keep[i]]
+            else:
+                parms.actual_paths = []
+        else:
+            parms.actual_paths = []
 
         # also add image rectangles to the list and vice versa
         vg_clusters0.extend(parms.img_rects)
