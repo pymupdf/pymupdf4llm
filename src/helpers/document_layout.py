@@ -812,7 +812,11 @@ def fallback_text_to_md(textlines, ignore_code: bool = False, clip=None):
     output += "|" * (span_count + 1) + "\n"
     output += "|" + "|".join(["---"] * span_count) + "|\n"
     for tl in textlines:
-        ltext = "|" + "|".join([s["text"].strip() for s in tl["spans"]]) + "|\n"
+        ltext = (
+            "|"
+            + "|".join([utils._md_table_cell(s["text"].strip()) for s in tl["spans"]])
+            + "|\n"
+        )
         output += ltext
     output += "\n<!-- End of picture text -->\n"
     return output + "\n"

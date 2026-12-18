@@ -1000,10 +1000,21 @@ def extract_cells(table_blocks, cell, markdown=False, ocrpage=False):
     return text.strip()
 
 
+def _md_table_cell(cell):
+    """Return cell text that is safe inside a GitHub Markdown table row.
+
+    A "|" in the text would otherwise end the cell early and shift all
+    following cells of the row into the wrong columns.
+    """
+    if cell is None:
+        return ""
+    return cell.replace("|", "\\|")
+
+
 def table_to_markdown(cells):
     output = ""
 
-    header = "|" + "|".join(cells[0]) + "|\n"
+    header = "|" + "|".join(_md_table_cell(c) for c in cells[0]) + "|\n"
     output += header
     # insert GitHub header line separator
     output += "|" + "|".join("---" for i in range(len(cells[0]))) + "|\n"
@@ -1016,10 +1027,7 @@ def table_to_markdown(cells):
         line = "|"
         for i, cell in enumerate(row):
             # replace None cells with empty string
-            # use HTML line break tag
-            if cell is None:
-                cell = ""
-            line += cell + "|"
+            line += _md_table_cell(cell) + "|"
         line += "\n"
         output += line
     return output + "\n"
