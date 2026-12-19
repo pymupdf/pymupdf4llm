@@ -2,6 +2,7 @@ import os
 
 import pymupdf
 import pymupdf4llm
+import pytest
 
 
 REPLACEMENT_UNICODE = chr(0xFFFD)
@@ -21,6 +22,24 @@ def _ocr_rapidocr_onnxruntime_available():
     except Exception:
         rapidocr_onnxruntime = None
     return bool(rapidocr_onnxruntime)
+
+
+@pytest.mark.filterwarnings("error::RuntimeWarning")
+@pytest.mark.parametrize("gray", [0, 255])
+def test_ocr_fft_ratio(gray):
+    from pymupdf4llm.ocr.compute_ocr_features import compute_features
+
+    with pymupdf.open() as doc:
+        page = doc.new_page(width=128, height=128)
+        pix = pymupdf.Pixmap(pymupdf.csGRAY, 128, 128, bytes([gray]) * 128**2, False)
+        page.insert_image(page.rect, pixmap=pix)
+        blocks = page.get_text("dict")["blocks"]
+        features = compute_features(blocks, page.rect, page)
+
+    # A constant image has only a DC coefficient. For black that too is zero.
+    assert features["img_black_ratio"] == (1 if gray == 0 else 0)
+    assert features["img_fft_energy"] == gray
+    assert features["img_fft_ratio"] == pytest.approx(gray * 128**2 / 1e-6)
 
 
 def test_ocr_1():
