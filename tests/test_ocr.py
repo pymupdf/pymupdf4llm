@@ -1,3 +1,4 @@
+import math
 import os
 
 import pymupdf
@@ -39,7 +40,11 @@ def test_ocr_fft_ratio(gray):
     # A constant image has only a DC coefficient. For black that too is zero.
     assert features["img_black_ratio"] == (1 if gray == 0 else 0)
     assert features["img_fft_energy"] == gray
-    assert features["img_fft_ratio"] == pytest.approx(gray * 128**2 / 1e-6)
+    if gray == 0:
+        # The OCR model expects a missing feature for a flat spectrum.
+        assert math.isnan(features["img_fft_ratio"])
+    else:
+        assert features["img_fft_ratio"] == pytest.approx(gray * 128**2 / 1e-6)
 
 
 def test_ocr_1():

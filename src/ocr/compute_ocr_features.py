@@ -234,8 +234,8 @@ def compute_features(blocks, page_rect, page):
 
     fft_energy = magnitude.mean()
     above_mean = magnitude[magnitude > fft_energy]
-    # A flat spectrum (e.g. an all-black image) has no above-mean values.
-    fft_ratio = 0.0
+    # Preserve the NaN passed to the OCR model without taking an empty mean.
+    fft_ratio = np.nan
     if above_mean.size:
         fft_ratio = above_mean.mean() / (
             magnitude[magnitude <= fft_energy].mean() + 1e-6
