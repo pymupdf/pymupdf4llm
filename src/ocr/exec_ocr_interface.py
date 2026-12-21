@@ -119,7 +119,7 @@ def exec_ocr_detection(page, det_only, dpi=150, language="eng", keep_ocr_text=Fa
         return
 
     # make a Pixmap without "good" text
-    pix, empty = get_pixmap(displaylist, dpi=dpi, rects=spans, empty_threshold=250)
+    pix, empty = get_pixmap(displaylist, dpi=dpi, rects=spans)
     if empty:
         return  # nothing to OCR, the page is empty after removing good text
 
@@ -233,7 +233,7 @@ def exec_ocr_full(page, full_ocr, dpi=150, language=None, keep_ocr_text=False):
         return
 
     # make a Pixmap without "good" text
-    pix, empty = get_pixmap(displaylist, dpi=dpi, rects=spans, empty_threshold=250)
+    pix, empty = get_pixmap(displaylist, dpi=dpi, rects=spans)
     if empty:
         return  # nothing to OCR, the page is empty after removing good text
 

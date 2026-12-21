@@ -27,28 +27,27 @@ def max_dpi_for_page(mediabox, max_pixels: int = 0) -> int:
     return int(dpi_est)
 
 
-def pixmap_is_empty(pix, threshold=250):
-    colors = pix.color_count(colors=True)  # dict: {b'\xRR\xGG\xBB': count}
+def pixmap_is_empty(pix, tolerance=8):
+    """Detect whether the pixmap is "almost" unicolor.
 
-    # No colors ? completely empty (rare, but possible)
-    if not colors:
+    A pixmap is empty if all its pixels are practically identical.
+    We check whether the tolerance is never exceeded.
+    """
+    colors = pix.color_count(colors=True)  # all color tripels and their counts
+
+    if len(colors) <= 1:  # No more than 1 color exists: done.
         return True
 
-    # Multiple colors ? content present
-    if len(colors) > 1:
-        return False
+    dominant = max(colors, key=colors.get)  # the most frequent color
 
-    # Exactly one color ? check if it is (almost) white
-    ((rgb, count),) = colors.items()  # unpack single item
-
-    # Threshold due to JPEG artifacts
-    if min(rgb) >= threshold:
-        return True
-
-    return False
+    # If all colors are similar to the dominant one within the tolerance,
+    # consider the pixmap empty.
+    return all(
+        max(abs(rgb[i] - dominant[i]) for i in range(3)) <= tolerance for rgb in colors
+    )
 
 
-def get_pixmap(displaylist, dpi=150, rects=None, empty_threshold=250):
+def get_pixmap(displaylist, dpi=150, rects=None, tolerance=8):
     """Make a pixmap from the page ignoring text in the rects."""
     mediabox = displaylist.rect
     if not rects:
@@ -75,5 +74,5 @@ def get_pixmap(displaylist, dpi=150, rects=None, empty_threshold=250):
     # Convert to a PyMuPDF pixmap
     pix = pymupdf.Pixmap(pm, 0)
     pix.set_dpi(dpi, dpi)
-    empty = pixmap_is_empty(pix, threshold=empty_threshold)
+    empty = pixmap_is_empty(pix, tolerance=tolerance)
     return pix, empty

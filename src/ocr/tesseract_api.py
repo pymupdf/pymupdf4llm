@@ -62,9 +62,7 @@ def exec_ocr(page, dpi=150, pixmap=None, language="eng", keep_ocr_text=False):
             text=pymupdf.PDF_REDACT_TEXT_REMOVE,
         )
     # Make a Pixmap without "good" text
-    pixmap, empty = get_culled_pixmap.get_pixmap(
-        displaylist, dpi=dpi, rects=spans, empty_threshold=250
-    )
+    pixmap, empty = get_culled_pixmap.get_pixmap(displaylist, dpi=dpi, rects=spans)
     if empty:
         return  # Nothing to OCR: page is empty after removing good text
 
