@@ -233,9 +233,13 @@ def compute_features(blocks, page_rect, page):
     magnitude = np.abs(fft_shift)
 
     fft_energy = magnitude.mean()
-    fft_ratio = magnitude[magnitude > magnitude.mean()].mean() / (
-        magnitude[magnitude <= magnitude.mean()].mean() + 1e-6
-    )
+    above_mean = magnitude[magnitude > fft_energy]
+    # Preserve the NaN passed to the OCR model without taking an empty mean.
+    fft_ratio = np.nan
+    if above_mean.size:
+        fft_ratio = above_mean.mean() / (
+            magnitude[magnitude <= fft_energy].mean() + 1e-6
+        )
 
     black_ratio = (img < 128).mean()
     white_ratio = (img > 230).mean()
