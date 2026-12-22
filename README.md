@@ -7,5 +7,5 @@ pymupdf4llm-1.x.]
 
 To install pymupdf please do `pip install pymupdf`.
 
-Currently the command `pip install pympdf4llm` will also install pymupdf,
+Currently the command `pip install pymupdf4llm` will also install pymupdf,
 but this is deprecated and will be disabled at some point in the future.
