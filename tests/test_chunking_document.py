@@ -454,6 +454,13 @@ def test_closing_quote_stays_with_its_sentence(pattern):
         'He said, "Yes."', "Then he left."]
 
 
+def test_multilingual_split_before_hiragana_and_katakana():
+    text = "『昨日は雨。』きょうは晴れ。テストです！"
+    assert _split_sentence_text(text, _SENT_END_MULTI) == [
+        "『昨日は雨。』", "きょうは晴れ。", "テストです！"]
+    assert _split_sentence_text(text, _SENT_END_EN) == [text]
+
+
 def test_box_sentences_reproduce_the_rendered_markdown():
     """The units of one box must carry the box's whole rendering."""
     source = ('He said, "Yes." Then he left. '
