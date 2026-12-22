@@ -518,7 +518,7 @@ def to_markdown(
             # Escape characters that would mess up the generated markdown.
             # See: https://bugs.ghostscript.com/show_bug.cgi?id=709173.
             for c in "()\n":
-                uri = uri.replace(c, f"%{hex(ord(c))}")
+                uri = uri.replace(c, f"%{ord(c):02x}")
             text = f"[{text}]({uri})"
             return text
 
