@@ -1789,6 +1789,12 @@ def parse_document(
         if chart_engine is not None and needs_ocr:
             chart_source = _page_before_ocr(page)  # None: no charts on this page
 
+        # Picture images are rendered from this. OCR writes visible text into
+        # the page, which must not appear in them.
+        image_source = page
+        if needs_ocr and (embed_images or write_images):
+            image_source = page.get_displaylist()
+
         if needs_ocr:
             # execute OCR for the page replacing any previous OCR spans
             ocr_function(
@@ -1929,7 +1935,13 @@ def parse_document(
 
             if layoutbox.boxclass in ("picture", "formula"):
                 if document.embed_images or document.write_images:
-                    pix = page.get_pixmap(clip=clip, dpi=document.image_dpi)
+                    dpi = document.image_dpi
+                    zoom = dpi / 72 if dpi else 1  # like Page.get_pixmap
+                    pix = image_source.get_pixmap(
+                        matrix=pymupdf.Matrix(zoom, zoom), clip=clip, alpha=False
+                    )
+                    if dpi:
+                        pix.set_dpi(dpi, dpi)
                     irect = pymupdf.IRect(pix.irect)  # guard against empty images
                     if not irect.is_empty:
                         if document.embed_images:
