@@ -1443,7 +1443,7 @@ class ParsedDocument:
                     string_lengths.append(len(text_string))
                     continue
                 if btype in ("picture", "formula"):
-                    if box.textlines and btype == "picture":
+                    if box.textlines:
                         text_string += picture_text_to_text(
                             box.textlines,
                             ignore_code=ignore_code or page.full_ocred,
