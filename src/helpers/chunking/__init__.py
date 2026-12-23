@@ -138,7 +138,7 @@ def _chunk_units(parsed_doc, all_units, params):
         u.sent_id = i
         u.token_count = counter.count(u.text)
 
-    chunks, tables, figures, sections = [], [], [], []
+    proto_chunks = []
     if units:
         # Step B: Boundary scoring (layout-only)
         scorer = BoundaryScorer(weights=params["weights"] or WEIGHTS_LAYOUT)
@@ -156,9 +156,9 @@ def _chunk_units(parsed_doc, all_units, params):
         proto_chunks = assembler.assemble(units, scores)
         proto_chunks = assembler.refine(proto_chunks)
 
-        # Step E: Serialization + views
-        serializer = ChunkSerializer(doc=parsed_doc)
-        chunks, tables, figures, sections = serializer.serialize(proto_chunks)
+    # Step E: Even an empty set of chunks can have unrendered tables.
+    serializer = ChunkSerializer(doc=parsed_doc)
+    chunks, tables, figures, sections = serializer.serialize(proto_chunks)
 
     return ChunkedDocument(
         chunks,

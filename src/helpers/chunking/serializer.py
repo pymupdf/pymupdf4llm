@@ -44,9 +44,6 @@ class ChunkSerializer:
         Returns (chunks, tables, figures, sections) where tables/figures/
         sections are the document views, bidirectionally linked to chunks.
         """
-        if not proto_chunks:
-            return [], [], [], []
-
         chunks = [self._make_chunk(pc) for pc in proto_chunks]
         tables, figures, sections = self._build_views(proto_chunks, chunks)
 

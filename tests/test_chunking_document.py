@@ -560,6 +560,21 @@ def test_ocr_flag_follows_contributing_pages():
     assert not any(c.metadata.ocr for c in cd)
 
 
+def test_degenerate_table_in_document_without_chunks():
+    doc = _ParsedDoc(pages=[_PageLayout(boxes=[
+        _LayoutBox(boxclass="table", y0=200.0, y1=240.0, table={"markdown": ""}),
+    ])])
+    cd = chunking.to_chunks(doc)
+
+    for result in (cd, cd.reassemble_chunks()):
+        assert len(result) == 0
+        assert len(result.tables) == 1
+        table = result.tables[0]
+        assert table.chunk_id is None
+        assert result.get(table.id) is table
+        assert result.diagnostics["degenerate_tables"] == [table.id]
+
+
 def test_degenerate_table_stays_addressable_and_reported():
     """A table box that renders to nothing must not vanish silently."""
     doc = _ParsedDoc(pages=[_PageLayout(boxes=[
